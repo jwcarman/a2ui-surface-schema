@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. The format foll
   https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json.
 - **Sidecars**: the same annotations kept beside a catalog you don't own, keyed by `catalogId`.
 - **Inference** from A2UI's common types when a catalog has no annotations, plus function return types and the
-  standard checks as constraints.
+  standard checks as constraints (including an optional field's "empty, or valid" check,
+  `or(not(required(x)), check(x))`).
 - **Unexpected input fails loudly**: a `SurfaceSchemaError` listing every problem by code, or
   `{ problems: "collect" }` to decide for yourself.
