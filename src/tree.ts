@@ -106,6 +106,7 @@ export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
     return { ...use, kind: "array", items: merge(`${at}/*`, a.items, b.items, problems) };
   }
   problems.push({
+    code: "conflictingTypes",
     path: at || "/",
     message:
       `${at || "/"} is used as ${describe(a)} (${a.sources.join(", ")}) and as ${describe(b)} ` +

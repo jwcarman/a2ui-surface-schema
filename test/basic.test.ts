@@ -2,7 +2,7 @@
 // its props are declared with. The fixture is the catalog @a2ui/web_core 0.17.0 publishes (Apache-2.0).
 import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
-import { surfaceSchema, type CatalogDocument, type SurfaceComponent } from "../src";
+import { SurfaceSchemaError, surfaceSchema, type CatalogDocument, type SurfaceComponent } from "../src";
 import basic from "./fixtures/basic-catalog.json";
 
 const catalog = basic as unknown as CatalogDocument;
@@ -210,25 +210,93 @@ describe("function calls", () => {
   });
 });
 
-describe("problems", () => {
-  it("reports a path used as two types", () => {
-    const { problems } = surfaceSchema(catalog, [
-      { id: "root", component: "Column", children: ["a", "b"] },
-      { id: "a", component: "Text", text: { "@path": "/x" } },
-      { id: "b", component: "CheckBox", label: "X", value: { "@path": "/x" } },
-    ]);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]?.message).toMatch(/\/x is used as \{"type":"string"\} \(a\) and as \{"type":"boolean"\} \(b\)/);
+describe("unexpected input", () => {
+  const codes = (components: SurfaceComponent[]) =>
+    surfaceSchema(catalog, components, { problems: "collect" }).problems.map((problem) => problem.code);
+
+  it("throws by default, listing every problem rather than the first", () => {
+    const run = () =>
+      surfaceSchema(catalog, [
+        { id: "root", component: "Column", children: ["gone", "odd"] },
+        { id: "odd", component: "Gizmo" },
+      ]);
+    expect(run).toThrow(SurfaceSchemaError);
+    expect(run).toThrow(
+      "The surface has 2 problems:\n" +
+        '- [missingChild] root lists the child "gone", which the surface doesn\'t define.\n' +
+        '- [unknownComponent] odd is a "Gizmo", which the catalog doesn\'t define.',
+    );
   });
 
-  it("reports a component the catalog doesn't define and a missing child", () => {
-    const { problems } = surfaceSchema(catalog, [
-      { id: "root", component: "Column", children: ["gone", "odd"] },
-      { id: "odd", component: "Gizmo" },
+  it("can collect problems instead, beside schemas made as well as the input allows", () => {
+    const result = surfaceSchema(
+      catalog,
+      [
+        { id: "root", component: "Column", children: ["a", "b"] },
+        { id: "a", component: "Text", text: { "@path": "/x" } },
+        { id: "b", component: "CheckBox", label: "X", value: { "@path": "/x" } },
+      ],
+      { problems: "collect" },
+    );
+    expect(result.problems).toEqual([
+      {
+        code: "conflictingTypes",
+        path: "/x",
+        message: '/x is used as {"type":"string"} (a) and as {"type":"boolean"} (b); keeping the first.',
+      },
     ]);
-    expect(problems.map((problem) => problem.message)).toEqual([
-      'A component lists the child "gone", which the surface doesn\'t define.',
-      'odd is a "Gizmo", which the catalog doesn\'t define.',
+    expect(result.populate.properties).toEqual({ x: { type: "string" } });
+  });
+
+  it("reports a prop the catalog doesn't declare", () => {
+    expect(codes([{ id: "root", component: "Text", text: "Hi", colour: { "@path": "/c" } }])).toEqual([
+      "undeclaredProp",
+    ]);
+  });
+
+  it("accepts the props every component takes, and types accessibility bindings", () => {
+    const result = surfaceSchema(catalog, [
+      { id: "root", component: "Text", text: "Hi", "@accessibility": { label: { "@path": "/a11y/label" } } },
+    ]);
+    expect(result.populate.properties).toEqual({
+      a11y: { type: "object", properties: { label: { type: "string" } }, required: ["label"] },
+    });
+  });
+
+  it("reports a binding where the catalog wants a literal", () => {
+    expect(codes([{ id: "root", component: "Text", text: "Hi", variant: { "@path": "/v" } }])).toEqual([
+      "unexpectedBinding",
+    ]);
+  });
+
+  it("reports a relative path or @index outside a template, and a path that names nothing", () => {
+    expect(
+      codes([
+        { id: "root", component: "Column", children: ["a", "b", "c"] },
+        { id: "a", component: "Text", text: { "@path": "name" } },
+        { id: "b", component: "Text", text: { "@call": "formatNumber", args: { value: { "@call": "@index" } } } },
+        { id: "c", component: "Text", text: { "@path": "/" } },
+      ]),
+    ).toEqual(["outsideTemplate", "outsideTemplate", "emptyPath"]);
+  });
+
+  it("types @index inside a template", () => {
+    const { events } = surfaceSchema(catalog, [
+      { id: "root", component: "List", children: { componentId: "row", path: "/rows" } },
+      { id: "label", component: "Text", text: "Pick" },
+      {
+        id: "row",
+        component: "Button",
+        child: "label",
+        action: { event: { name: "pick", context: { at: { "@call": "@index" } } } },
+      },
+    ]);
+    expect(events.pick?.properties).toEqual({ at: { type: "integer", minimum: 0 } });
+  });
+
+  it("reports a function the catalog doesn't define", () => {
+    expect(codes([{ id: "root", component: "Text", text: { "@call": "shout", args: { value: "hi" } } }])).toEqual([
+      "unknownFunction",
     ]);
   });
 });

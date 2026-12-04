@@ -22,7 +22,7 @@ schema as a tool's input schema, so a filling agent needs only the schema, not t
 ```ts
 import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
 
-const { populate, submit, events, unresolved, problems } = surfaceSchema(catalog, surface.components);
+const { populate, submit, events, unresolved } = surfaceSchema(catalog, surface.components);
 
 // When an action arrives from the renderer:
 ajv.validate(events[action.name], action.context);
@@ -30,8 +30,35 @@ ajv.validate(events[action.name], action.context);
 
 `catalog` is an A2UI v1.0 catalog document, `surface.components` the components of an `updateComponents` message.
 The schemas are plain JSON Schema 2020-12, so any validator works ([Ajv](https://ajv.js.org) in JavaScript,
-networknt or everit on the JVM). `unresolved` lists the paths whose type nothing pins down, and `problems` reports
-conflicts (one path used as a string and a boolean) and unknown components; neither stops the schemas being made.
+networknt or everit on the JVM). `unresolved` lists the paths whose type nothing pins down; an annotation would
+tighten each.
+
+## Unexpected input
+
+A surface the agent wrote is untrusted, so unexpected input fails loudly. `surfaceSchema` walks the whole surface,
+then throws a `SurfaceSchemaError` listing every problem it found, each with a `code`:
+
+| Code | Found |
+| --- | --- |
+| `conflictingTypes` | one path used as two types (a string here, a boolean there) |
+| `unknownComponent` | a component the catalog doesn't define |
+| `missingChild` | a child id the surface doesn't define |
+| `undeclaredProp` | a prop the component's schema doesn't declare |
+| `unexpectedBinding` | a binding where the catalog wants a literal |
+| `outsideTemplate` | a relative path, or `@index`, outside a template |
+| `emptyPath` | a path that names nothing (`""`, `"/"`) |
+| `unknownFunction` | a function call the catalog doesn't define |
+| `unknownValueType` | an annotation's type that no value type answers to |
+| `sidecarMismatch` | a sidecar for a different catalog |
+
+To decide for yourself, pass `{ problems: "collect" }`: nothing is thrown, `problems` comes back beside schemas made
+as well as the input allows, and you can be as loud as you like about the codes that matter to you.
+
+```ts
+const result = surfaceSchema(catalog, components, { problems: "collect" });
+const fatal = result.problems.filter((problem) => problem.code !== "undeclaredProp");
+if (fatal.length > 0) throw new SurfaceSchemaError(fatal);
+```
 
 ## Where types come from
 
@@ -131,7 +158,8 @@ Unreleased. Not yet done:
 
 - parity with roux's `surfaceTypes` test suite, the first catalog to adopt the extension;
 - a validation helper wrapping a validator around the schemas;
-- relative paths outside a template, and the `IndexSystemFunction`.
+- roux's own row actions (a DataTable's `actions` send row fields, not A2UI `Action`s), so they get no event schema
+  yet.
 
 ## License
 

@@ -5,6 +5,7 @@
 import { matchAll, pathKeys, valueAt } from "./pointer.js";
 import { arrayNode, insert, leaf, lookup, objectNode, populateSchema, submitSchema, unresolvedPaths } from "./tree.js";
 import type { Node, ObjectNode } from "./tree.js";
+import { SurfaceSchemaError } from "./types.js";
 import type {
   BindAnnotation,
   CatalogDocument,
@@ -68,6 +69,26 @@ const RETURNS: Record<string, JsonSchema> = {
   object: { type: "object" },
 };
 
+const common = (name: string): JsonSchema => ({ $ref: `common_types.json#/$defs/${name}` });
+
+/** ComponentCommon's props: every component takes them, whatever its own schema says. */
+const COMMON_PROPS: Record<string, JsonSchema> = {
+  "@catalogId": { type: "string" },
+  "@metadata": { type: "object" },
+  "@accessibility": {
+    type: "object",
+    properties: {
+      label: common("DynamicString"),
+      description: common("DynamicString"),
+      live: { type: "string" },
+      hidden: common("DynamicBoolean"),
+    },
+  },
+};
+
+/** A schema that says nothing about its value (a check's `value` argument) takes a binding of anything. */
+const SHAPING = ["type", "enum", "const", "$ref", "properties", "items", "oneOf", "anyOf", "allOf"];
+
 interface Scope {
   /** Relative paths are read against this (a template's items: `/items/*`). */
   base: string;
@@ -89,6 +110,7 @@ class Walk {
     this.#sidecar = options.sidecar?.catalogId === catalog.catalogId ? options.sidecar : undefined;
     if (options.sidecar !== undefined && this.#sidecar === undefined) {
       this.problems.push({
+        code: "sidecarMismatch",
         message: `The sidecar is for ${options.sidecar.catalogId}, not ${catalog.catalogId}; it was not used.`,
       });
     }
@@ -97,7 +119,9 @@ class Walk {
       ...this.#sidecar?.types,
       ...catalog.metadata?.extensions?.valueSchema?.types,
     };
-    this.resolve = resolver(types, (name) => this.problems.push({ message: `No value type is named "${name}".` }));
+    this.resolve = resolver(types, (name) =>
+      this.problems.push({ code: "unknownValueType", message: `No value type is named "${name}".` }),
+    );
   }
 
   run(components: SurfaceComponent[]): void {
@@ -116,6 +140,7 @@ class Walk {
     const schema = this.#catalog.components[component.component];
     if (schema === undefined) {
       this.problems.push({
+        code: "unknownComponent",
         component: component.id,
         message: `${component.id} is a "${component.component}", which the catalog doesn't define.`,
       });
@@ -133,7 +158,14 @@ class Walk {
         continue;
       }
       const shape = props[name];
-      if (shape === undefined) continue;
+      if (shape === undefined) {
+        this.problems.push({
+          code: "undeclaredProp",
+          component: component.id,
+          message: `${component.id} has a "${name}", which a ${component.component} doesn't declare.`,
+        });
+        continue;
+      }
       // Without an annotation, an input's `value` is the one prop the user edits.
       const mode: Mode = checkable && name === "value" ? "readWrite" : "read";
       this.walkValue(scope, value, shape, mode);
@@ -244,7 +276,9 @@ class Walk {
 
   /** A component's props by name, gathered from its schema and its `allOf` parts. */
   propsOf(schema: JsonSchema): Record<string, Shape> {
-    const props: Record<string, Shape> = {};
+    const props: Record<string, Shape> = Object.fromEntries(
+      Object.entries(COMMON_PROPS).map(([name, prop]) => [name, this.shape(prop)]),
+    );
     const gather = (part: JsonSchema): void => {
       if (refName(part) === "Checkable") {
         props["@checks"] = { kind: "checks" };
@@ -286,6 +320,7 @@ class Walk {
         if (inner.kind !== "literal") return inner;
       }
     }
+    if (!SHAPING.some((keyword) => keyword in schema)) return { kind: "dynamic", schema: {} };
     return { kind: "literal", schema };
   }
 
@@ -300,11 +335,11 @@ class Walk {
         }
         return;
       case "child":
-        if (typeof value === "string") this.child(value, scope.base);
+        if (typeof value === "string") this.child(value, scope.base, scope.component.id);
         return;
       case "childList":
         if (Array.isArray(value)) {
-          for (const id of value) if (typeof id === "string") this.child(id, scope.base);
+          for (const id of value) if (typeof id === "string") this.child(id, scope.base, scope.component.id);
         } else if (isObject(value) && typeof value.path === "string" && typeof value.componentId === "string") {
           this.template(scope, value.path, value.componentId);
         }
@@ -320,10 +355,14 @@ class Walk {
     }
   }
 
-  child(id: string, base: string): void {
+  child(id: string, base: string, parent: string): void {
     const child = this.#byId.get(id);
     if (child === undefined) {
-      this.problems.push({ component: id, message: `A component lists the child "${id}", which the surface doesn't define.` });
+      this.problems.push({
+        code: "missingChild",
+        component: parent,
+        message: `${parent} lists the child "${id}", which the surface doesn't define.`,
+      });
       return;
     }
     this.visit(child, base);
@@ -331,7 +370,8 @@ class Walk {
 
   /** A template repeats a component for each item of a list; its relative paths read that item. */
   template(scope: Scope, path: string, componentId: string): void {
-    const keys = pathKeys(path, scope.base);
+    const keys = this.keys(scope, path);
+    if (keys === undefined) return;
     const base = `/${[...keys, "*"].join("/")}`;
     this.root = insert(
       this.root,
@@ -339,7 +379,7 @@ class Walk {
       arrayNode(objectNode(scope.component.id), scope.component.id, { reads: true }),
       this.problems,
     );
-    this.child(componentId, base);
+    this.child(componentId, base, scope.component.id);
   }
 
   /** An event's context reads paths; it needs them present, whatever type another use gives them. */
@@ -350,8 +390,10 @@ class Walk {
       const context: Record<string, ContextValue> = {};
       for (const [key, item] of Object.entries(isObject(event.context) ? event.context : {})) {
         if (isBinding(item)) {
-          this.add(scope, item["@path"], leaf({}, { source: scope.component.id, reads: true }));
-          context[key] = { kind: "path", keys: pathKeys(item["@path"], scope.base) };
+          const keys = this.keys(scope, item["@path"]);
+          if (keys === undefined) continue;
+          this.root = insert(this.root, keys, leaf({}, { source: scope.component.id, reads: true }), this.problems);
+          context[key] = { kind: "path", keys };
         } else if (isCall(item)) {
           this.walkCall(scope, item);
           context[key] = { kind: "schema", schema: this.returns(item["@call"]) };
@@ -366,6 +408,7 @@ class Walk {
 
   /** What a function returns, as its catalog definition declares it. */
   returns(name: string): JsonSchema {
+    if (name === "@index") return { type: "integer", minimum: 0 };
     const declared = this.#catalog.functions?.[name]?.returnType;
     return typeof declared === "string" ? { ...RETURNS[declared] } : {};
   }
@@ -403,14 +446,36 @@ class Walk {
       for (const [name, prop] of Object.entries(schema.properties)) {
         if (name in value) this.walkValue(scope, value[name], this.shape(prop as JsonSchema), "read");
       }
-    } else if (isBinding(value)) {
-      this.add(scope, value["@path"], leaf({}, { source: scope.component.id, reads: mode !== "write", writes: mode !== "read" }));
+    } else if (isBinding(value) || isCall(value)) {
+      this.problems.push({
+        code: "unexpectedBinding",
+        component: scope.component.id,
+        message: `${scope.component.id} binds a value the catalog says must be written literally.`,
+      });
     }
   }
 
   /** A function call's arguments are typed by the function's definition in the catalog. */
   walkCall(scope: Scope, call: { "@call": string; args?: Json }): void {
+    if (call["@call"] === "@index") {
+      if (scope.base === "") {
+        this.problems.push({
+          code: "outsideTemplate",
+          component: scope.component.id,
+          message: `${scope.component.id} calls @index outside a template.`,
+        });
+      }
+      for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, { kind: "dynamic", schema: { type: "number" } }, "read");
+      return;
+    }
     const definition = this.#catalog.functions?.[call["@call"]];
+    if (definition === undefined) {
+      this.problems.push({
+        code: "unknownFunction",
+        component: scope.component.id,
+        message: `${scope.component.id} calls "${call["@call"]}", which the catalog doesn't define.`,
+      });
+    }
     const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
     for (const [name, value] of Object.entries(call.args ?? {})) {
@@ -476,7 +541,28 @@ class Walk {
   }
 
   add(scope: Scope, path: string, node: Node): void {
-    this.root = insert(this.root, pathKeys(path, scope.base), node, this.problems);
+    const keys = this.keys(scope, path);
+    if (keys !== undefined) this.root = insert(this.root, keys, node, this.problems);
+  }
+
+  /** A path's keys; a relative path outside a template, or one naming nothing, is a problem. */
+  keys(scope: Scope, path: string): string[] | undefined {
+    const id = scope.component.id;
+    if (!path.startsWith("/") && scope.base === "") {
+      this.problems.push({
+        code: "outsideTemplate",
+        component: id,
+        path,
+        message: `${id} reads "${path}", a relative path outside a template; write it as "/${path}".`,
+      });
+      return undefined;
+    }
+    const keys = pathKeys(path, scope.base);
+    if (keys.length === 0) {
+      this.problems.push({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
+      return undefined;
+    }
+    return keys;
   }
 }
 
@@ -491,6 +577,7 @@ export function surfaceSchema(
 ): SurfaceSchema {
   const walk = new Walk(catalog, components, options);
   walk.run(components);
+  if (walk.problems.length > 0 && options.problems !== "collect") throw new SurfaceSchemaError(walk.problems);
   const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
   return {
     populate: { ...header, ...populateSchema(walk.root) },

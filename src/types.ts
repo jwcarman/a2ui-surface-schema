@@ -89,7 +89,31 @@ export interface SurfaceComponent {
   [prop: string]: unknown;
 }
 
+/** What kind of unexpected input a problem is, for code that wants to treat some differently. */
+export type ProblemCode =
+  /** One path used as two different types. */
+  | "conflictingTypes"
+  /** A component the catalog doesn't define. */
+  | "unknownComponent"
+  /** A child id the surface doesn't define. */
+  | "missingChild"
+  /** A prop the component's catalog schema doesn't declare. */
+  | "undeclaredProp"
+  /** A binding on a prop the catalog says must be written literally. */
+  | "unexpectedBinding"
+  /** A relative path, or `@index`, outside a template. */
+  | "outsideTemplate"
+  /** A path that names nothing (`""` or `"/"`). */
+  | "emptyPath"
+  /** A function call the catalog doesn't define. */
+  | "unknownFunction"
+  /** A type reference no value type answers to. */
+  | "unknownValueType"
+  /** A sidecar for a different catalog. */
+  | "sidecarMismatch";
+
 export interface Problem {
+  code: ProblemCode;
   /** The component the problem was found on, when there is one. */
   component?: string;
   path?: string;
@@ -108,11 +132,31 @@ export interface SurfaceSchema {
   events: Record<string, JsonSchema>;
   /** Paths whose type nothing pins down (`{}`); an annotation would tighten each. */
   unresolved: string[];
-  /** Conflicting uses, unknown components or value types; the schemas are still produced. */
+  /** Unexpected input, when `problems` is `"collect"`; empty otherwise, since any problem throws. */
   problems: Problem[];
 }
 
 export interface Options {
   /** Annotations for a catalog that has none of its own (or only some). */
   sidecar?: Sidecar;
+  /**
+   * What to do with unexpected input. `"throw"` (the default) throws a `SurfaceSchemaError` listing every problem
+   * the walk found. `"collect"` returns them beside schemas made as well as the input allows, for a caller that
+   * decides which matter.
+   */
+  problems?: "throw" | "collect";
+}
+
+/** Thrown when a surface or its catalog holds unexpected input; it lists every problem found, not just the first. */
+export class SurfaceSchemaError extends Error {
+  readonly problems: Problem[];
+
+  constructor(problems: Problem[]) {
+    super(
+      `The surface has ${problems.length} problem${problems.length === 1 ? "" : "s"}:\n` +
+        problems.map((problem) => `- [${problem.code}] ${problem.message}`).join("\n"),
+    );
+    this.name = "SurfaceSchemaError";
+    this.problems = problems;
+  }
 }

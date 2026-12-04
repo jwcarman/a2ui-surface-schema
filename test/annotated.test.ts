@@ -187,9 +187,27 @@ describe("a sidecar", () => {
     });
   });
 
-  it("is ignored, with a problem, when it names another catalog", () => {
-    const result = surfaceSchema(basic as unknown as CatalogDocument, [], { sidecar: { ...sidecar, catalogId: "x" } });
-    expect(result.problems).toHaveLength(1);
+  it("is refused when it names another catalog", () => {
+    expect(() =>
+      surfaceSchema(basic as unknown as CatalogDocument, [], { sidecar: { ...sidecar, catalogId: "x" } }),
+    ).toThrow(/\[sidecarMismatch\] The sidecar is for x/);
+  });
+});
+
+describe("an annotation's unknown value type", () => {
+  it("is refused", () => {
+    const broken: CatalogDocument = {
+      ...catalog,
+      components: {
+        Stat: {
+          ...catalog.components.Stat,
+          metadata: { extensions: { valueSchema: { binds: { value: { type: "currency" } } } } },
+        },
+      },
+    };
+    expect(() => surfaceSchema(broken, [{ id: "root", component: "Stat", label: "X", value: { "@path": "/x" } }])).toThrow(
+      /\[unknownValueType\] No value type is named "currency"/,
+    );
   });
 });
 

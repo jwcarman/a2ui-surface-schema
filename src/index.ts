@@ -1,5 +1,6 @@
 export { surfaceSchema } from "./surfaceSchema.js";
 export { DEFAULT_VALUE_TYPES } from "./valueTypes.js";
+export { SurfaceSchemaError } from "./types.js";
 export type {
   BindAnnotation,
   CatalogDocument,
@@ -10,6 +11,7 @@ export type {
   Mode,
   Options,
   Problem,
+  ProblemCode,
   Sidecar,
   SurfaceComponent,
   SurfaceSchema,
