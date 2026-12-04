@@ -350,7 +350,7 @@ class Walk {
     // Stryker disable next-line StringLiteral: another document's reference finds nothing in this one either way.
     if (typeof ref !== "string" || !ref.startsWith("#/")) return undefined;
     let value: unknown = this.#catalog;
-    for (const key of ref.slice(2).split("/")) value = isObject(value) ? value[key] : undefined;
+    for (const key of ref.slice(2).split("/")) value = isObject(value) ? ownEntry(value, key) : undefined;
     return isObject(value) ? value : undefined;
   }
 

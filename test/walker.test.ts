@@ -36,6 +36,9 @@ const catalog: CatalogDocument = {
         all: { allOf: [{ type: "string" }] },
         local: { $ref: "#/$defs/Mode" },
         foreign: { $ref: "other.json#/$defs/Thing" },
+        dangling: { $ref: "#/$defs/Nope" },
+        throughList: { $ref: "#/$defs/Mode/enum/0/deeper" },
+        inherited: { $ref: "#/$defs/constructor" },
         aliased: { $ref: "#/$defs/Label" },
         loose: { description: "says nothing" },
         mixed: { allOf: [{ enum: [1, 2] }, common("DynamicNumber")] },
@@ -182,7 +185,7 @@ describe("common props", () => {
 describe("prop shapes", () => {
   it("take a schema with any shaping keyword literally, and one with none as anything", () => {
     const bound = { "@path": "/x" };
-    const literal = ["typed", "enumed", "constant", "objecty", "listy", "either", "any", "all", "local", "foreign"];
+    const literal = ["typed", "enumed", "constant", "objecty", "listy", "either", "any", "all", "local", "foreign", "dangling", "throughList", "inherited"];
     const result = run([{ id: "l", component: "Literals", ...Object.fromEntries(literal.map((name) => [name, bound])) }]);
     expect(result.problems.map((problem) => problem.message)).toEqual(literal.map(() => "l binds a value the catalog says must be written literally."));
     const loose = run([{ id: "l", component: "Literals", loose: { "@path": "/loose" }, mixed: { "@path": "/mixed" }, aliased: { "@path": "/aliased" } }]);
