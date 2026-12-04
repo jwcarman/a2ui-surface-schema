@@ -4,22 +4,28 @@ Derive a JSON Schema for an [A2UI](https://a2ui.org) surface's data model from i
 
 An A2UI surface is composed at runtime: the agent picks components from a catalog and binds their props to paths in
 a data model (`{"@path": "/contact/name"}`). This library walks the surface and answers one question: what shape must
-the data model have? You get two JSON Schemas:
+the data model have? You get three kinds of JSON Schema:
 
 - **populate**: every path the surface binds. A path a component shows is required; a path only an input edits is
   optional, since the renderer creates it.
 - **submit**: only the paths the user edits, as they stand when the user acts. A path a `required` check names is
   required.
+- **events**: one per event name, for the context the renderer sends back when the user acts. Each has exactly the
+  context's keys: a bound value typed as the surface's data types it, a literal as that exact value, a function
+  call by its declared return type. A name sent from two places with different contexts accepts either.
 
-Use them to validate what flows through a surface on your server: the agent's `updateDataModel` payloads going in,
-and the data model or action context coming back. A2UI's own `@checks` check one field at a time on the client; this
+Use them to validate what flows through a surface on your server: the agent's `updateDataModel` payloads going in
+(populate), and the action contexts coming back (events). A2UI's own `@checks` check one field at a time on the client; this
 checks the whole model where trust matters. A surface you keep (a saved composite) can also publish its populate
 schema as a tool's input schema, so a filling agent needs only the schema, not the catalog.
 
 ```ts
 import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
 
-const { populate, submit, unresolved, problems } = surfaceSchema(catalog, surface.components);
+const { populate, submit, events, unresolved, problems } = surfaceSchema(catalog, surface.components);
+
+// When an action arrives from the renderer:
+ajv.validate(events[action.name], action.context);
 ```
 
 `catalog` is an A2UI v1.0 catalog document, `surface.components` the components of an `updateComponents` message.
@@ -121,10 +127,10 @@ keep the tighter value; and an untyped use (`{}`) takes the other's type.
 
 ## Status
 
-0.1.0, a first cut. Not yet done:
+Unreleased. Not yet done:
 
 - parity with roux's `surfaceTypes` test suite, the first catalog to adopt the extension;
-- a validation helper wrapping a validator around the two schemas;
+- a validation helper wrapping a validator around the schemas;
 - relative paths outside a template, and the `IndexSystemFunction`.
 
 ## License

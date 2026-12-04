@@ -197,3 +197,14 @@ export function unresolvedPaths(node: Node, at = ""): string[] {
   if (node.kind === "array") return unresolvedPaths(node.items, `${at}/*`);
   return [...node.props].flatMap(([key, child]) => unresolvedPaths(child, `${at}/${key}`));
 }
+
+/** The node at a path's keys (`*` for an array's items), if the walk put one there. */
+export function lookup(root: Node, keys: string[]): Node | undefined {
+  let node: Node | undefined = root;
+  for (const key of keys) {
+    if (node === undefined) return undefined;
+    if (key === "*") node = node.kind === "array" ? node.items : undefined;
+    else node = node.kind === "object" ? node.props.get(key) : undefined;
+  }
+  return node;
+}

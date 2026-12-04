@@ -101,6 +101,11 @@ export interface SurfaceSchema {
   populate: JsonSchema;
   /** What the paths the user edits hold when they act: the inputs' values. */
   submit: JsonSchema;
+  /**
+   * What each event carries back, by event name: its context, as the renderer resolves it. A name sent from two places
+   * with different contexts accepts either.
+   */
+  events: Record<string, JsonSchema>;
   /** Paths whose type nothing pins down (`{}`); an annotation would tighten each. */
   unresolved: string[];
   /** Conflicting uses, unknown components or value types; the schemas are still produced. */
