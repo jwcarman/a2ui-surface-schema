@@ -21,6 +21,13 @@
       "description": "A JSON Pointer into the component, with * for each item of an array: /columns/*/field.",
       "type": "string"
     },
+    "Select": {
+      "description": "A pointer to the literal that picks the type, or a list of them tried in turn: the first that reaches a value picks (a record's own format, else its component's).",
+      "anyOf": [
+        { "$ref": "#/$defs/Pointer" },
+        { "type": "array", "items": { "$ref": "#/$defs/Pointer" }, "minItems": 1 }
+      ]
+    },
     "Cases": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/TypeRef" }
@@ -32,7 +39,7 @@
         "name": { "$ref": "#/$defs/Pointer" },
         "type": { "$ref": "#/$defs/TypeRef" },
         "select": {
-          "$ref": "#/$defs/Pointer",
+          "$ref": "#/$defs/Select",
           "description": "The literal that picks the type; its * take the same items as name's."
         },
         "cases": { "$ref": "#/$defs/Cases" },
@@ -48,7 +55,7 @@
       "type": "object",
       "properties": {
         "type": { "$ref": "#/$defs/TypeRef" },
-        "select": { "$ref": "#/$defs/Pointer", "description": "The component's literal prop that picks the type." },
+        "select": { "$ref": "#/$defs/Select", "description": "The component's literal prop that picks the type." },
         "cases": { "$ref": "#/$defs/Cases" },
         "default": { "$ref": "#/$defs/TypeRef" },
         "nullable": { "type": "boolean", "default": false },

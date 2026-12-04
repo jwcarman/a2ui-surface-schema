@@ -22,6 +22,7 @@ With no annotation, a prop's catalog schema decides:
 | `DynamicBoolean` | a boolean |
 | `DynamicStringList` | an array of strings |
 | `DynamicValue`, `DataBinding` | anything (`{}`) |
+| `anyOf` of several Dynamic types | any of them (`DynamicString` or `DynamicNumber` is `{"type": ["string", "number"]}`) |
 | a schema with no type keywords at all | anything (`{}`) |
 | `ChildList` as a template, `{"componentId", "path"}` | an array; the template's relative paths type its items |
 | `Child`, `ComponentId` | nothing; the walk follows the child |

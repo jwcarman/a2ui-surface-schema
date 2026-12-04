@@ -16,8 +16,11 @@ export interface FieldRule {
   name: string;
   /** The field's type, when it doesn't depend on another prop. */
   type?: TypeRef;
-  /** Pointer to the literal that picks the type; its `*`s take the same items as `name`'s: `/columns/*\/format`. */
-  select?: string;
+  /**
+   * Pointer to the literal that picks the type; its `*`s take the same items as `name`'s: `/columns/*\/format`. A list
+   * of pointers tries each in turn, the first that reaches a value picking: `["/series/*\/format", "/format"]`.
+   */
+  select?: string | string[];
   cases?: Record<string, TypeRef>;
   default?: TypeRef;
   nullable?: boolean;
@@ -28,8 +31,11 @@ export interface FieldRule {
 /** What a bindable prop's path holds. */
 export interface BindAnnotation {
   type?: TypeRef;
-  /** Pointer to the component's literal prop that picks the type (`/format`); `cases` maps its values. */
-  select?: string;
+  /**
+   * Pointer to the component's literal prop that picks the type (`/format`); `cases` maps its values. A list of
+   * pointers tries each in turn.
+   */
+  select?: string | string[];
   cases?: Record<string, TypeRef>;
   default?: TypeRef;
   nullable?: boolean;

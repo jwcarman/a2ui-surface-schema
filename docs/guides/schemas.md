@@ -57,6 +57,8 @@ the first use's type. Otherwise:
 | a type and `{}` (anything) | the type |
 | an object and an object | their keys, each merged in turn |
 | an array and an array | their items, merged |
+| a map and paths to some of its entries (`/byId/abc/name`) | the map, each entry merged into its items |
+| a map and an array | a conflict |
 | an object or an array, and `{}` | the object or array |
 | two bounds (`minimum`, `maxLength`, ...) | the tighter one |
 | any other differing constraint | both, under `allOf` |

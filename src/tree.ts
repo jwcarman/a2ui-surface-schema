@@ -23,7 +23,8 @@ export type Leaf = Use & {
   constraints: JsonSchema;
 };
 export type ObjectNode = Use & { kind: "object"; props: Map<string, Node> };
-export type ArrayNode = Use & { kind: "array"; items: Node };
+/** An array of items, or (`keyed`) an object whose every value is an item: a map by id. */
+export type ArrayNode = Use & { kind: "array"; items: Node; keyed?: true };
 export type Node = Leaf | ObjectNode | ArrayNode;
 
 const noUse = (source: string): Use => ({
@@ -111,10 +112,32 @@ function mergeStructure(at: string, a: Node, b: Node, use: Use, problems: Proble
   if (isAny(b)) return { ...a, ...use };
   if (isAny(a)) return { ...b, ...use };
   if (a.kind === "object" && b.kind === "object") return mergeObjects(at, a, b, use, problems);
-  if (a.kind === "array" && b.kind === "array") {
-    return { ...use, kind: "array", items: merge(`${at}/*`, a.items, b.items, problems) };
+  if (a.kind === "array" && b.kind === "array" && a.keyed === b.keyed) {
+    return { ...a, ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
   }
+  // Only an array is ever keyed, so `keyed` alone says a node is a map.
+  if ((a as ArrayNode).keyed && b.kind === "object") return mapWithEntries(at, a as ArrayNode, b, use, problems, true);
+  if ((b as ArrayNode).keyed && a.kind === "object") return mapWithEntries(at, b as ArrayNode, a, use, problems, false);
   return undefined;
+}
+
+/**
+ * A map meeting paths to some of its entries (`/byId/abc/name`): each entry is an item, so it types the items. The
+ * earlier use comes first in any conflict.
+ */
+function mapWithEntries(
+  at: string,
+  map: ArrayNode,
+  entries: ObjectNode,
+  use: Use,
+  problems: Problem[],
+  mapFirst: boolean,
+): ArrayNode {
+  const items = [...entries.props.values()].reduce(
+    (held, node) => (mapFirst ? merge(`${at}/*`, held, node, problems) : merge(`${at}/*`, node, held, problems)),
+    map.items,
+  );
+  return { ...map, ...use, items };
 }
 
 /** One node holding both uses; a conflict is reported and the earlier use kept. */
@@ -136,6 +159,7 @@ export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
 const sameSchema = (a: Leaf, b: Leaf): boolean => JSON.stringify(a.schema) === JSON.stringify(b.schema);
 
 function describe(node: Node): string {
+  if ((node as ArrayNode).keyed) return "a map";
   if (node.kind !== "leaf") return `an ${node.kind}`;
   return JSON.stringify(node.schema);
 }
@@ -166,6 +190,10 @@ function leafSchema(node: Leaf): JsonSchema {
   return { anyOf: [schema, { type: "null" }] };
 }
 
+/** An array of the items' schema, or a map: an object whose every value has it. */
+const collection = (node: ArrayNode, items: JsonSchema): JsonSchema =>
+  node.keyed ? { type: "object", additionalProperties: items } : { type: "array", items };
+
 /** It must be supplied to populate the surface: something shows it and nothing writes it, or it holds such a thing. */
 function needsData(node: Node): boolean {
   if (node.reads && !node.writes) return true;
@@ -177,7 +205,7 @@ function needsData(node: Node): boolean {
 /** The populate schema: every bound path; each key required that the surface needs supplied. */
 export function populateSchema(node: Node): JsonSchema {
   if (node.kind === "leaf") return leafSchema(node);
-  if (node.kind === "array") return { type: "array", items: populateSchema(node.items) };
+  if (node.kind === "array") return collection(node, populateSchema(node.items));
   const properties: JsonSchema = {};
   const required: string[] = [];
   for (const [key, child] of node.props) {
@@ -200,7 +228,7 @@ const mustSend = (node: Node): boolean =>
 /** The submit schema: only the paths the user edits; a key required where a check requires it. */
 export function submitSchema(node: Node): JsonSchema {
   if (node.kind === "leaf") return leafSchema(node);
-  if (node.kind === "array") return { type: "array", items: submitSchema(node.items) };
+  if (node.kind === "array") return collection(node, submitSchema(node.items));
   const properties: JsonSchema = {};
   const required: string[] = [];
   for (const [key, child] of node.props) {

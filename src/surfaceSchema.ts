@@ -52,6 +52,16 @@ const DYNAMIC: Record<string, JsonSchema> = {
   DataBinding: {},
 };
 
+/** A value matching any of these schemas: one type list where each is only a type, `{}` if any allows anything. */
+function either(schemas: JsonSchema[]): JsonSchema {
+  const distinct = [...new Map(schemas.map((schema) => [JSON.stringify(schema), schema])).values()];
+  if (distinct.length === 1) return distinct[0] as JsonSchema;
+  if (distinct.some((schema) => Object.keys(schema).length === 0)) return {};
+  const types = distinct.map((schema) => (Object.keys(schema).length === 1 ? schema.type : undefined));
+  if (types.every((type) => typeof type === "string")) return { type: types };
+  return { anyOf: distinct };
+}
+
 const refName = (schema: JsonSchema): string | undefined =>
   typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
 
@@ -221,16 +231,20 @@ class Walk {
   /** The type a `select`/`cases` pair (or a fixed `type`) gives, for the item `stars` picks. */
   typeOf(rule: Pick<BindAnnotation, "type" | "select" | "cases" | "default">, component: unknown, stars: number[]): JsonSchema {
     if (rule.type !== undefined) return this.resolve(rule.type);
-    if (rule.select !== undefined) {
-      const picked = valueAt(component, rule.select, stars);
-      const chosen: TypeRef | undefined =
-        typeof picked === "string" || typeof picked === "number" || typeof picked === "boolean"
-          ? rule.cases?.[String(picked)]
-          : undefined;
-      if (chosen !== undefined) return this.resolve(chosen);
-    }
+    // The first pointer that reaches a value picks: a record's own format, else its component's.
+    // Stryker disable next-line ArrayDeclaration: a pointer that reaches nothing picks nothing either.
+    const picked = [rule.select ?? []]
+      .flat()
+      .map((pointer) => valueAt(component, pointer, stars))
+      .find((value) => value !== undefined);
+    const chosen =
+      typeof picked === "string" || typeof picked === "number" || typeof picked === "boolean"
+        ? ownEntry(rule.cases, String(picked))
+        : undefined;
+    if (chosen !== undefined) return this.resolve(chosen);
     return rule.default === undefined ? {} : this.resolve(rule.default);
   }
+
 
   annotated(scope: Scope, name: string, value: unknown, annotation: BindAnnotation): void {
     if (!isBinding(value)) {
@@ -288,6 +302,9 @@ class Walk {
     if (schema.$record === true) return record;
     if (schema.type === "array" && isObject(schema.items)) {
       return arrayNode(this.fromSchema(schema.items, record, source), source);
+    }
+    if (schema.type === "object" && isObject(schema.additionalProperties)) {
+      return { ...arrayNode(this.fromSchema(schema.additionalProperties, record, source), source), keyed: true };
     }
     if (schema.type === "object" && isObject(schema.properties)) {
       const object = objectNode(source);
@@ -384,6 +401,11 @@ class Walk {
    */
   union(branches: JsonSchema[]): Shape | undefined {
     if (branches.some((branch) => isObject(branch.properties) && isObject(branch.properties.event))) return { kind: "action" };
+    // Either of several Dynamic* types (a Stat's value: a string or a number) binds a path holding either.
+    const shapes = branches.map((branch) => this.shape(branch));
+    if (shapes.every((shape) => shape.kind === "dynamic")) {
+      return { kind: "dynamic", schema: either(shapes.map((shape) => (shape as { schema: JsonSchema }).schema)) };
+    }
     const bindable = branches.some((branch) => refName(branch) === "DataBinding");
     if (!bindable) return undefined;
     const literals = branches.filter((branch) => branch.$ref === undefined);

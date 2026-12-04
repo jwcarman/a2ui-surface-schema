@@ -76,6 +76,9 @@ missing or bound.
 `select` points at one of the component's literal props, and `cases` maps its value to a type. When nothing matches
 (no case, or the prop is missing or bound), `default` is used, or `{}` without one.
 
+`select` may also be a list of pointers, tried in turn: the first that reaches a value picks. A chart's series can then
+take its own `format`, or its chart's when it has none: `"select": ["/series/*/format", "/format"]`.
+
 ```json
 "binds": { "value": { "select": "/format", "cases": { "money": "money", "percent": "number" }, "default": "number" } }
 ```
@@ -105,7 +108,9 @@ one above) still makes the field required, typed by any other use of it.
 
 - `one`: the path is a single record (the default);
 - `array`: an array of records;
-- a value type whose schema marks the record's place with `{"$record": true}`.
+- a value type whose schema marks the record's place with `{"$record": true}`. The record may sit under `items` (an
+  array), a `properties` key (a page), or `additionalProperties` (a map by id: `{ "type": "object",
+  "additionalProperties": { "$record": true } }`).
 
 With the `page` type from above, `"container": "page"` makes the path hold
 `{ "data": [record, ...], "pagination": {...} }`, with `data` and `pagination` required because the type requires them.

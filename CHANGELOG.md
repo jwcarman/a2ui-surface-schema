@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **Maps by id**: a container value type may hold its records under `additionalProperties`, giving
+  `{ "type": "object", "additionalProperties": <record> }`. Paths to a map's entries type its items.
+- **`select` fallbacks**: `select` may be a list of pointers, the first that reaches a value picking (a series' own
+  `format`, else its chart's).
+
+### Fixed
+
+- A prop declared as `anyOf` several Dynamic types (a Stat's value: a string or a number) is bindable, holding any of
+  them; it was reported as `unexpectedBinding`.
+- A `cases` key named like an Object prototype member (`constructor`) no longer matches the prototype's.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

@@ -599,6 +599,7 @@ describe("annotations", () => {
         required: ["data", "total"],
       }),
       Unrequired: form({ type: "object", properties: { data: { $record: true } }, required: "data" }),
+      UntypedMap: form({ additionalProperties: { $record: true } }),
     };
     const result = run(
       Object.keys(containers).map((name) => ({ id: name, component: name, record: { "@path": `/${name}` }, fields: ["a"] })),
@@ -617,6 +618,7 @@ describe("annotations", () => {
         required: ["data", "total"],
       },
       Unrequired: { type: "object", properties: { data: record } },
+      UntypedMap: { additionalProperties: { $record: true } },
     });
     expect(result.populate.required).toEqual(Object.keys(containers));
   });
@@ -655,5 +657,153 @@ describe("annotations", () => {
       [{ id: "s", component: "Picked", kind: "text", value: { "@path": "/v" } }],
     );
     expect(noMetadata.problems).toEqual([]);
+  });
+});
+
+describe("either of several dynamic types", () => {
+  const either = (...branches: unknown[]): CatalogDocument => ({
+    catalogId: "either",
+    components: { Stat: { type: "object", properties: { value: { anyOf: branches } } } },
+  });
+  const typed = (...branches: unknown[]) =>
+    surfaceSchema(either(...branches), [{ id: "s", component: "Stat", value: { "@path": "/v" } }]).populate.properties;
+
+  it("binds a path holding any of them", () => {
+    expect(typed(common("DynamicString"), common("DynamicNumber"))).toEqual({ v: { type: ["string", "number"] } });
+    expect(typed(common("DynamicString"), common("DynamicString"))).toEqual({ v: { type: "string" } });
+    expect(typed(common("DynamicString"), common("DynamicValue"))).toEqual({ v: {} });
+    expect(typed(common("DynamicNumber"), common("DynamicStringList"))).toEqual({
+      v: { anyOf: [{ type: "number" }, { type: "array", items: { type: "string" } }] },
+    });
+  });
+});
+
+describe("maps and select fallbacks", () => {
+  const chart: CatalogDocument = {
+    catalogId: "charts",
+    metadata: {
+      extensions: {
+        valueSchema: { types: { byId: { type: "object", additionalProperties: { $record: true } } } },
+      },
+    },
+    components: {
+      Chart: {
+        type: "object",
+        properties: { data: common("DynamicValue"), series: {}, format: {} },
+        metadata: {
+          extensions: {
+            valueSchema: {
+              binds: {
+                data: {
+                  container: "byId",
+                  fields: [
+                    {
+                      name: "/series/*/key",
+                      select: ["/series/*/format", "/format"],
+                      cases: { money: "integer", date: "date", constructor: "boolean" },
+                      default: "text",
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+      Text: { type: "object", properties: { text: common("DynamicString") } },
+    },
+  };
+  const run = (components: SurfaceComponent[]) => surfaceSchema(chart, components, { problems: "collect" });
+
+  it("holds records in a map by id, and takes each field's format from its record, else the component's", () => {
+    const result = run([
+      {
+        id: "c",
+        component: "Chart",
+        data: { "@path": "/sales" },
+        format: "money",
+        series: [{ key: "amount" }, { key: "on", format: "date" }, { key: "label", format: "plain" }, { key: "odd", format: "constructor" }],
+      },
+    ]);
+    expect(result.populate.properties).toEqual({
+      sales: {
+        type: "object",
+        additionalProperties: {
+          type: "object",
+          properties: {
+            amount: { type: "integer" },
+            on: { type: "string", format: "date" },
+            label: { type: "string" },
+            odd: { type: "boolean" },
+          },
+          required: ["amount", "on", "label", "odd"],
+        },
+      },
+    });
+    expect(result.problems).toEqual([]);
+  });
+
+  it("keeps the first select's value even when no case matches, and ignores inherited case names", () => {
+    const result = run([
+      { id: "c", component: "Chart", data: { "@path": "/s" }, format: "money", series: [{ key: "x", format: "toString" }] },
+    ]);
+    expect(result.populate.properties).toMatchObject({
+      s: { additionalProperties: { properties: { x: { type: "string" } } } },
+    });
+  });
+
+  it("types a map's items by paths to its entries, and reports a map used as an array", () => {
+    const result = run([
+      { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+      { id: "t", component: "Text", text: { "@path": "/s/0/x" } },
+      { id: "u", component: "Text", text: { "@path": "/m/0/x" } },
+      { id: "list", component: "Chart", data: { "@path": "/m" }, series: [{ key: "x", format: "money" }] },
+    ]);
+    expect(result.problems).toEqual([
+      {
+        code: "conflictingTypes",
+        path: "/m/*/x",
+        message: '/m/*/x is used as {"type":"string"} (u) and as {"type":"integer"} (list.data); keeping the first.',
+      },
+    ]);
+    expect(result.populate.properties).toMatchObject({
+      s: { type: "object", additionalProperties: { type: "object", properties: { x: { type: "string" } } } },
+    });
+    const mapFirst = run([
+      { id: "list", component: "Chart", data: { "@path": "/m" }, series: [{ key: "x", format: "money" }] },
+      { id: "u", component: "Text", text: { "@path": "/m/0/x" } },
+    ]);
+    expect(mapFirst.problems).toEqual([
+      {
+        code: "conflictingTypes",
+        path: "/m/*/x",
+        message: '/m/*/x is used as {"type":"integer"} (list.data) and as {"type":"string"} (u); keeping the first.',
+      },
+    ]);
+    const conflict = surfaceSchema(
+      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      [
+        { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+        { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },
+        { id: "t", component: "Text", text: { "@path": "x" } },
+      ],
+      { problems: "collect" },
+    );
+    expect(conflict.problems.map((problem) => problem.message)).toEqual([
+      "/s is used as a map (c.data) and as an array (col); keeping the first.",
+      "/s is used as a map (c.data, col) and as an array (t); keeping the first.",
+    ]);
+    const arrayFirst = surfaceSchema(
+      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      [
+        { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },
+        { id: "t", component: "Text", text: { "@path": "x" } },
+        { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+      ],
+      { problems: "collect" },
+    );
+    expect(arrayFirst.problems.map((problem) => problem.message)).toEqual([
+      "/s is used as an array (col, t) and as a map (c.data); keeping the first.",
+    ]);
   });
 });
