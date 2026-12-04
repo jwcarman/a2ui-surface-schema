@@ -26,6 +26,9 @@ What the paths the user edits hold when they act. Use it to check a whole form's
 - Checks become JSON Schema keywords: `email` is `format: "email"`, `length` is `minLength`/`maxLength`, `numeric` is
   `minimum`/`maximum`, `regex` is `pattern`. Inside an `and`, each part applies; `or` and `not` add nothing, since
   JSON Schema can't say them about one value without losing the others.
+- One `or` is read: `or(not(required(x)), check(x))`, "empty, or valid", is how an optional field keeps its check
+  without blocking an empty value. It becomes the check's keyword, which JSON Schema also applies only when `x` is
+  there.
 
 ## Events
 
