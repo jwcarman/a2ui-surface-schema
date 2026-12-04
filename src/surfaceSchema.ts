@@ -3,7 +3,7 @@
 // A2UI common type its prop is declared with (DynamicString is a string, DynamicNumber a number, ...). Function calls
 // are typed by their catalog definitions, and `@checks` add constraints (required, email, length, numeric, regex).
 import { matchAll, pathKeys, valueAt } from "./pointer.js";
-import { arrayNode, insert, leaf, objectNode, populateSchema, submitSchema, unresolvedPaths } from "./tree.js";
+import { arrayNode, insert, leaf, lookup, objectNode, populateSchema, submitSchema, unresolvedPaths } from "./tree.js";
 import type { Node, ObjectNode } from "./tree.js";
 import type {
   BindAnnotation,
@@ -51,6 +51,23 @@ const DYNAMIC: Record<string, JsonSchema> = {
 const refName = (schema: JsonSchema): string | undefined =>
   typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
 
+/** One value of an event's context, as the walk found it; bindings are typed once every use is known. */
+type ContextValue = { kind: "path"; keys: string[] } | { kind: "schema"; schema: JsonSchema };
+
+interface SentEvent {
+  name: string;
+  context: Record<string, ContextValue>;
+}
+
+/** What a function's declared `returnType` gives a context value. */
+const RETURNS: Record<string, JsonSchema> = {
+  string: { type: "string" },
+  number: { type: "number" },
+  boolean: { type: "boolean" },
+  array: { type: "array" },
+  object: { type: "object" },
+};
+
 interface Scope {
   /** Relative paths are read against this (a template's items: `/items/*`). */
   base: string;
@@ -59,6 +76,7 @@ interface Scope {
 
 class Walk {
   readonly problems: Problem[] = [];
+  readonly sent: SentEvent[] = [];
   root: ObjectNode = objectNode("");
   readonly resolve: Resolve;
   readonly #catalog: CatalogDocument;
@@ -328,13 +346,52 @@ class Walk {
   action(scope: Scope, value: unknown): void {
     if (!isObject(value)) return;
     const event = value.event;
-    if (isObject(event) && isObject(event.context)) {
-      for (const item of Object.values(event.context)) {
-        if (isBinding(item)) this.add(scope, item["@path"], leaf({}, { source: scope.component.id, reads: true }));
-        else if (isCall(item)) this.walkCall(scope, item);
+    if (isObject(event) && typeof event.name === "string") {
+      const context: Record<string, ContextValue> = {};
+      for (const [key, item] of Object.entries(isObject(event.context) ? event.context : {})) {
+        if (isBinding(item)) {
+          this.add(scope, item["@path"], leaf({}, { source: scope.component.id, reads: true }));
+          context[key] = { kind: "path", keys: pathKeys(item["@path"], scope.base) };
+        } else if (isCall(item)) {
+          this.walkCall(scope, item);
+          context[key] = { kind: "schema", schema: this.returns(item["@call"]) };
+        } else {
+          context[key] = { kind: "schema", schema: { const: item } };
+        }
       }
+      this.sent.push({ name: event.name, context });
     }
     if (isCall(value.functionCall)) this.walkCall(scope, value.functionCall);
+  }
+
+  /** What a function returns, as its catalog definition declares it. */
+  returns(name: string): JsonSchema {
+    const declared = this.#catalog.functions?.[name]?.returnType;
+    return typeof declared === "string" ? { ...RETURNS[declared] } : {};
+  }
+
+  /** Each event's context as JSON Schema: exactly its keys, each typed as the surface's data types it. */
+  events(): Record<string, JsonSchema> {
+    const byName: Record<string, JsonSchema[]> = {};
+    for (const { name, context } of this.sent) {
+      const properties: JsonSchema = {};
+      for (const [key, value] of Object.entries(context)) {
+        const node = value.kind === "path" ? lookup(this.root, value.keys) : undefined;
+        properties[key] = value.kind === "schema" ? value.schema : node === undefined ? {} : populateSchema(node);
+      }
+      const keys = Object.keys(properties);
+      const schema: JsonSchema = {
+        type: "object",
+        properties,
+        ...(keys.length > 0 ? { required: keys } : {}),
+        additionalProperties: false,
+      };
+      const seen = (byName[name] ??= []);
+      if (!seen.some((other) => JSON.stringify(other) === JSON.stringify(schema))) seen.push(schema);
+    }
+    return Object.fromEntries(
+      Object.entries(byName).map(([name, schemas]) => [name, schemas.length === 1 ? (schemas[0] as JsonSchema) : { anyOf: schemas }]),
+    );
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
@@ -425,7 +482,7 @@ class Walk {
 
 /**
  * The JSON Schema of a surface's data model: what populates it (every path it binds) and what a submit sends (the
- * paths its inputs edit), plus the paths nothing types and any problems found.
+ * paths its inputs edit), what each event carries back, the paths nothing types, and any problems found.
  */
 export function surfaceSchema(
   catalog: CatalogDocument,
@@ -438,6 +495,9 @@ export function surfaceSchema(
   return {
     populate: { ...header, ...populateSchema(walk.root) },
     submit: { ...header, ...submitSchema(walk.root) },
+    events: Object.fromEntries(
+      Object.entries(walk.events()).map(([name, schema]) => [name, { ...header, ...schema }]),
+    ),
     unresolved: unresolvedPaths(walk.root),
     problems: walk.problems,
   };

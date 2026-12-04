@@ -122,6 +122,80 @@ describe("a catalog without annotations", () => {
   });
 });
 
+describe("events", () => {
+  const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
+
+  it("type each event's context from the data the surface binds", () => {
+    expect(surfaceSchema(catalog, surface).events).toEqual({
+      save: {
+        ...header,
+        type: "object",
+        properties: { name: { type: "string", maxLength: 80 }, version: {} },
+        required: ["name", "version"],
+        additionalProperties: false,
+      },
+    });
+  });
+
+  it("read a template's item, keep literals exact, type a call by its return, and accept either of two contexts", () => {
+    const { events, problems } = surfaceSchema(catalog, [
+      { id: "root", component: "Column", children: ["people", "help"] },
+      { id: "people", component: "List", children: { componentId: "row", path: "/people" } },
+      { id: "row", component: "Row", children: ["who", "open"] },
+      { id: "who", component: "Text", text: { "@path": "name" } },
+      { id: "openLabel", component: "Text", text: "Open" },
+      {
+        id: "open",
+        component: "Button",
+        child: "openLabel",
+        action: {
+          event: {
+            name: "open",
+            context: {
+              id: { "@path": "id" },
+              kind: "person",
+              title: { "@call": "formatString", args: { value: { "@path": "name" } } },
+            },
+          },
+        },
+      },
+      { id: "helpLabel", component: "Text", text: "Help" },
+      { id: "help", component: "Button", child: "helpLabel", action: { event: { name: "open", context: { kind: "help" } } } },
+    ]);
+    expect(problems).toEqual([]);
+    expect(events.open).toEqual({
+      ...header,
+      anyOf: [
+        {
+          type: "object",
+          properties: { id: {}, kind: { const: "person" }, title: { type: "string" } },
+          required: ["id", "kind", "title"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: { kind: { const: "help" } },
+          required: ["kind"],
+          additionalProperties: false,
+        },
+      ],
+    });
+    const validate = new Ajv2020({ strict: false }).compile(events.open as object);
+    expect(validate({ id: 7, kind: "person", title: "Ada" })).toBe(true);
+    expect(validate({ kind: "help" })).toBe(true);
+    expect(validate({ kind: "help", extra: true })).toBe(false);
+    expect(validate({ kind: "person" })).toBe(false);
+  });
+
+  it("are absent for an action that calls a function instead", () => {
+    const { events } = surfaceSchema(catalog, [
+      { id: "root", component: "Button", child: "label", action: { functionCall: { "@call": "openUrl", args: { url: "https://a2ui.org" } } } },
+      { id: "label", component: "Text", text: "Docs" },
+    ]);
+    expect(events).toEqual({});
+  });
+});
+
 describe("function calls", () => {
   it("type the paths passed to them by the function's definition", () => {
     const { populate, problems } = surfaceSchema(catalog, [
