@@ -55,6 +55,21 @@ const DYNAMIC: Record<string, JsonSchema> = {
 const refName = (schema: JsonSchema): string | undefined =>
   typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
 
+/** A literal type's structure without its prose: what a bound path holds, not how a catalog describes it. */
+function typeOnly(schema: JsonSchema): JsonSchema {
+  const out: JsonSchema = {};
+  for (const keyword of ["type", "enum", "const", "required", "additionalProperties"]) {
+    if (schema[keyword] !== undefined) out[keyword] = schema[keyword];
+  }
+  if (isObject(schema.items)) out.items = typeOnly(schema.items);
+  if (isObject(schema.properties)) {
+    out.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([name, property]) => [name, typeOnly(property as JsonSchema)]),
+    );
+  }
+  return out;
+}
+
 /** One value of an event's context, as the walk found it; bindings are typed once every use is known. */
 type ContextValue = { keys: string[] } | { schema: JsonSchema };
 
@@ -348,6 +363,10 @@ class Walk {
     if (name === "Action") return { kind: "action" };
     const local = this.local(schema);
     if (local !== undefined) return this.shape(local);
+    if (Array.isArray(schema.anyOf)) {
+      const union = this.union(schema.anyOf as JsonSchema[]);
+      if (union !== undefined) return union;
+    }
     if (Array.isArray(schema.allOf)) {
       for (const part of schema.allOf) {
         const inner = this.shape(part as JsonSchema);
@@ -356,6 +375,19 @@ class Walk {
     }
     if (!SHAPING.some((keyword) => keyword in schema)) return { kind: "dynamic", schema: {} };
     return { kind: "literal", schema };
+  }
+
+  /**
+   * A catalog serialized from code (web_core's `Catalog.toJson`, as a2ui-chakra's is) writes a bindable prop as
+   * `anyOf: [<its literal type>, DataBinding, FunctionCall]` instead of a Dynamic* reference, and an action inline as
+   * `anyOf: [{ event }, { functionCall }]`. Read the first as the Dynamic* type it stands for, the second as Action.
+   */
+  union(branches: JsonSchema[]): Shape | undefined {
+    if (branches.some((branch) => isObject(branch.properties) && isObject(branch.properties.event))) return { kind: "action" };
+    const bindable = branches.some((branch) => refName(branch) === "DataBinding");
+    if (!bindable) return undefined;
+    const literals = branches.filter((branch) => branch.$ref === undefined);
+    return { kind: "dynamic", schema: literals.length === 1 ? typeOnly(literals[0] as JsonSchema) : {} };
   }
 
   /** A prop's value; `writes` when the user edits what it binds. */
