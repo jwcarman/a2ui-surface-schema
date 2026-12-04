@@ -1,0 +1,444 @@
+// Derives a surface's data-model schema from its catalog. The walk visits the component tree from `root`, finds every
+// `{"@path"}` binding, and types it: from the component's `valueSchema` annotation when there is one, else from the
+// A2UI common type its prop is declared with (DynamicString is a string, DynamicNumber a number, ...). Function calls
+// are typed by their catalog definitions, and `@checks` add constraints (required, email, length, numeric, regex).
+import { matchAll, pathKeys, valueAt } from "./pointer.js";
+import { arrayNode, insert, leaf, objectNode, populateSchema, submitSchema, unresolvedPaths } from "./tree.js";
+import type { Node, ObjectNode } from "./tree.js";
+import type {
+  BindAnnotation,
+  CatalogDocument,
+  ComponentExtension,
+  FieldRule,
+  JsonSchema,
+  Mode,
+  Options,
+  Problem,
+  SurfaceComponent,
+  SurfaceSchema,
+  TypeRef,
+} from "./types.js";
+import { resolver, type Resolve } from "./valueTypes.js";
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isBinding = (value: unknown): value is { "@path": string } =>
+  isObject(value) && typeof value["@path"] === "string";
+const isCall = (value: unknown): value is { "@call": string; args?: Json } =>
+  isObject(value) && typeof value["@call"] === "string";
+
+/** What a prop's declared schema makes it, as far as bindings go. */
+type Shape =
+  | { kind: "dynamic"; schema: JsonSchema }
+  | { kind: "child" }
+  | { kind: "childList" }
+  | { kind: "action" }
+  | { kind: "checks" }
+  | { kind: "literal"; schema: JsonSchema };
+
+/** The A2UI common types a bindable prop is declared with, and what a path bound to each holds. */
+const DYNAMIC: Record<string, JsonSchema> = {
+  DynamicString: { type: "string" },
+  DynamicNumber: { type: "number" },
+  DynamicBoolean: { type: "boolean" },
+  DynamicStringList: { type: "array", items: { type: "string" } },
+  DynamicValue: {},
+  DataBinding: {},
+};
+
+const refName = (schema: JsonSchema): string | undefined =>
+  typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
+
+interface Scope {
+  /** Relative paths are read against this (a template's items: `/items/*`). */
+  base: string;
+  component: SurfaceComponent;
+}
+
+class Walk {
+  readonly problems: Problem[] = [];
+  root: ObjectNode = objectNode("");
+  readonly resolve: Resolve;
+  readonly #catalog: CatalogDocument;
+  readonly #sidecar: Options["sidecar"];
+  readonly #byId: Map<string, SurfaceComponent>;
+  readonly #visited = new Set<string>();
+
+  constructor(catalog: CatalogDocument, components: SurfaceComponent[], options: Options) {
+    this.#catalog = catalog;
+    this.#sidecar = options.sidecar?.catalogId === catalog.catalogId ? options.sidecar : undefined;
+    if (options.sidecar !== undefined && this.#sidecar === undefined) {
+      this.problems.push({
+        message: `The sidecar is for ${options.sidecar.catalogId}, not ${catalog.catalogId}; it was not used.`,
+      });
+    }
+    this.#byId = new Map(components.map((component) => [component.id, component]));
+    const types = {
+      ...this.#sidecar?.types,
+      ...catalog.metadata?.extensions?.valueSchema?.types,
+    };
+    this.resolve = resolver(types, (name) => this.problems.push({ message: `No value type is named "${name}".` }));
+  }
+
+  run(components: SurfaceComponent[]): void {
+    const root = this.#byId.get("root");
+    if (root !== undefined) this.visit(root, "");
+    for (const component of components) this.visit(component, "");
+  }
+
+  visit(component: SurfaceComponent, base: string): void {
+    // A template's component is visited once per template it repeats in; elsewhere once.
+    const key = `${base}\u0000${component.id}`;
+    if (this.#visited.has(key) || (base === "" && [...this.#visited].some((seen) => seen.endsWith(`\u0000${component.id}`)))) {
+      return;
+    }
+    this.#visited.add(key);
+    const schema = this.#catalog.components[component.component];
+    if (schema === undefined) {
+      this.problems.push({
+        component: component.id,
+        message: `${component.id} is a "${component.component}", which the catalog doesn't define.`,
+      });
+      return;
+    }
+    const scope: Scope = { base, component };
+    const props = this.propsOf(schema);
+    const binds = this.bindsOf(component.component);
+    const checkable = "@checks" in props;
+    for (const [name, value] of Object.entries(component)) {
+      if (name === "id" || name === "component") continue;
+      const annotation = binds[name];
+      if (annotation !== undefined) {
+        this.annotated(scope, name, value, annotation);
+        continue;
+      }
+      const shape = props[name];
+      if (shape === undefined) continue;
+      // Without an annotation, an input's `value` is the one prop the user edits.
+      const mode: Mode = checkable && name === "value" ? "readWrite" : "read";
+      this.walkValue(scope, value, shape, mode);
+    }
+  }
+
+  // Annotations.
+
+  bindsOf(name: string): Record<string, BindAnnotation> {
+    const own: ComponentExtension | undefined = this.#catalog.components[name]?.metadata?.extensions?.valueSchema;
+    const side: ComponentExtension | undefined = this.#sidecar?.components?.[name];
+    return { ...side?.binds, ...own?.binds };
+  }
+
+  /** The type a `select`/`cases` pair (or a fixed `type`) gives, for the item `stars` picks. */
+  typeOf(rule: Pick<BindAnnotation, "type" | "select" | "cases" | "default">, component: unknown, stars: number[]): JsonSchema {
+    if (rule.type !== undefined) return this.resolve(rule.type);
+    if (rule.select !== undefined) {
+      const picked = valueAt(component, rule.select, stars);
+      const chosen: TypeRef | undefined =
+        typeof picked === "string" || typeof picked === "number" || typeof picked === "boolean"
+          ? rule.cases?.[String(picked)]
+          : undefined;
+      if (chosen !== undefined) return this.resolve(chosen);
+    }
+    return rule.default === undefined ? {} : this.resolve(rule.default);
+  }
+
+  annotated(scope: Scope, name: string, value: unknown, annotation: BindAnnotation): void {
+    if (!isBinding(value)) {
+      if (isCall(value)) this.walkCall(scope, value);
+      return;
+    }
+    const mode = annotation.mode ?? "read";
+    const source = `${scope.component.id}.${name}`;
+    const use = { source, reads: mode !== "write", writes: mode !== "read" };
+    let node: Node;
+    if (annotation.fields !== undefined) {
+      const record = this.record(scope.component, annotation.fields, source);
+      node = this.contain(annotation.container ?? "one", record, source);
+      node.reads = use.reads;
+      node.writes = use.writes;
+    } else {
+      node = leaf(this.typeOf(annotation, scope.component, []), use, annotation.nullable ?? false);
+      node.constraints = this.constraints(annotation.constraints ?? {}, scope.component);
+    }
+    this.add(scope, value["@path"], node);
+  }
+
+  /** The record a generic component's literal props name the fields of. */
+  record(component: SurfaceComponent, fields: FieldRule[], source: string): ObjectNode {
+    let record = objectNode(source);
+    for (const rule of fields) {
+      for (const match of matchAll(component, rule.name)) {
+        if (typeof match.value !== "string") continue;
+        const field = leaf(
+          this.typeOf(rule, component, match.stars),
+          { source, reads: true, optional: rule.optional === true },
+          rule.nullable ?? false,
+        );
+        record = insert(record, [match.value], field, this.problems);
+      }
+    }
+    return record;
+  }
+
+  /** The record held as the container says: itself, an array of it, or a value type with `{"$record": true}`. */
+  contain(container: TypeRef, record: ObjectNode, source: string): Node {
+    if (container === "one") return record;
+    if (container === "array") return arrayNode(record, source);
+    return this.fromSchema(this.resolve(container), record, source);
+  }
+
+  fromSchema(schema: JsonSchema, record: ObjectNode, source: string): Node {
+    if (schema.$record === true) return record;
+    if (schema.type === "array" && isObject(schema.items)) {
+      return arrayNode(this.fromSchema(schema.items, record, source), source);
+    }
+    if (schema.type === "object" && isObject(schema.properties)) {
+      const object = objectNode(source);
+      const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+      for (const [key, property] of Object.entries(schema.properties)) {
+        const child = this.fromSchema(property as JsonSchema, record, source);
+        // The container's own fields (a page's pagination) come with the records, so they're read too.
+        child.reads = true;
+        child.optional = !required.has(key);
+        object.props.set(key, child);
+      }
+      return object;
+    }
+    return leaf(schema, { source, reads: true });
+  }
+
+  constraints(spec: Record<string, unknown>, component: SurfaceComponent): JsonSchema {
+    const out: JsonSchema = {};
+    for (const [keyword, value] of Object.entries(spec)) {
+      if (isObject(value) && typeof value["@prop"] === "string") {
+        const literal = valueAt(component, value["@prop"], []);
+        if (literal !== undefined && !isBinding(literal) && !isCall(literal)) out[keyword] = literal;
+      } else {
+        out[keyword] = value;
+      }
+    }
+    return out;
+  }
+
+  // Inference from the catalog's JSON Schema.
+
+  /** A component's props by name, gathered from its schema and its `allOf` parts. */
+  propsOf(schema: JsonSchema): Record<string, Shape> {
+    const props: Record<string, Shape> = {};
+    const gather = (part: JsonSchema): void => {
+      if (refName(part) === "Checkable") {
+        props["@checks"] = { kind: "checks" };
+        return;
+      }
+      const local = this.local(part);
+      if (local !== undefined) return gather(local);
+      if (isObject(part.properties)) {
+        for (const [name, prop] of Object.entries(part.properties)) {
+          props[name] = name === "@checks" ? { kind: "checks" } : this.shape(prop as JsonSchema);
+        }
+      }
+      if (Array.isArray(part.allOf)) for (const inner of part.allOf) gather(inner as JsonSchema);
+    };
+    gather(schema);
+    return props;
+  }
+
+  /** A `#/...` reference within the catalog document, resolved. */
+  local(schema: JsonSchema): JsonSchema | undefined {
+    const ref = schema.$ref;
+    if (typeof ref !== "string" || !ref.startsWith("#/")) return undefined;
+    let value: unknown = this.#catalog;
+    for (const key of ref.slice(2).split("/")) value = isObject(value) ? value[key] : undefined;
+    return isObject(value) ? value : undefined;
+  }
+
+  shape(schema: JsonSchema): Shape {
+    const name = refName(schema);
+    if (name !== undefined && name in DYNAMIC) return { kind: "dynamic", schema: DYNAMIC[name] as JsonSchema };
+    if (name === "ChildList") return { kind: "childList" };
+    if (name === "Child" || name === "ComponentId") return { kind: "child" };
+    if (name === "Action") return { kind: "action" };
+    const local = this.local(schema);
+    if (local !== undefined) return this.shape(local);
+    if (Array.isArray(schema.allOf)) {
+      for (const part of schema.allOf) {
+        const inner = this.shape(part as JsonSchema);
+        if (inner.kind !== "literal") return inner;
+      }
+    }
+    return { kind: "literal", schema };
+  }
+
+  walkValue(scope: Scope, value: unknown, shape: Shape, mode: Mode): void {
+    switch (shape.kind) {
+      case "dynamic":
+        if (isBinding(value)) {
+          const source = `${scope.component.id}`;
+          this.add(scope, value["@path"], leaf(shape.schema, { source, reads: mode !== "write", writes: mode !== "read" }));
+        } else if (isCall(value)) {
+          this.walkCall(scope, value);
+        }
+        return;
+      case "child":
+        if (typeof value === "string") this.child(value, scope.base);
+        return;
+      case "childList":
+        if (Array.isArray(value)) {
+          for (const id of value) if (typeof id === "string") this.child(id, scope.base);
+        } else if (isObject(value) && typeof value.path === "string" && typeof value.componentId === "string") {
+          this.template(scope, value.path, value.componentId);
+        }
+        return;
+      case "action":
+        this.action(scope, value);
+        return;
+      case "checks":
+        if (Array.isArray(value)) for (const rule of value) this.check(scope, rule);
+        return;
+      case "literal":
+        this.literal(scope, value, shape.schema, mode);
+    }
+  }
+
+  child(id: string, base: string): void {
+    const child = this.#byId.get(id);
+    if (child === undefined) {
+      this.problems.push({ component: id, message: `A component lists the child "${id}", which the surface doesn't define.` });
+      return;
+    }
+    this.visit(child, base);
+  }
+
+  /** A template repeats a component for each item of a list; its relative paths read that item. */
+  template(scope: Scope, path: string, componentId: string): void {
+    const keys = pathKeys(path, scope.base);
+    const base = `/${[...keys, "*"].join("/")}`;
+    this.root = insert(
+      this.root,
+      keys,
+      arrayNode(objectNode(scope.component.id), scope.component.id, { reads: true }),
+      this.problems,
+    );
+    this.child(componentId, base);
+  }
+
+  /** An event's context reads paths; it needs them present, whatever type another use gives them. */
+  action(scope: Scope, value: unknown): void {
+    if (!isObject(value)) return;
+    const event = value.event;
+    if (isObject(event) && isObject(event.context)) {
+      for (const item of Object.values(event.context)) {
+        if (isBinding(item)) this.add(scope, item["@path"], leaf({}, { source: scope.component.id, reads: true }));
+        else if (isCall(item)) this.walkCall(scope, item);
+      }
+    }
+    if (isCall(value.functionCall)) this.walkCall(scope, value.functionCall);
+  }
+
+  /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
+  literal(scope: Scope, value: unknown, schema: JsonSchema, mode: Mode): void {
+    if (Array.isArray(value) && isObject(schema.items)) {
+      const items = this.shape(schema.items);
+      for (const item of value) this.walkValue(scope, item, items, mode);
+    } else if (isObject(value) && isObject(schema.properties)) {
+      for (const [name, prop] of Object.entries(schema.properties)) {
+        if (name in value) this.walkValue(scope, value[name], this.shape(prop as JsonSchema), "read");
+      }
+    } else if (isBinding(value)) {
+      this.add(scope, value["@path"], leaf({}, { source: scope.component.id, reads: mode !== "write", writes: mode !== "read" }));
+    }
+  }
+
+  /** A function call's arguments are typed by the function's definition in the catalog. */
+  walkCall(scope: Scope, call: { "@call": string; args?: Json }): void {
+    const definition = this.#catalog.functions?.[call["@call"]];
+    const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
+    const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
+    for (const [name, value] of Object.entries(call.args ?? {})) {
+      const prop = declared[name];
+      this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, "read");
+    }
+  }
+
+  // Checks.
+
+  check(scope: Scope, rule: unknown): void {
+    if (!isObject(rule)) return;
+    const condition = rule.condition;
+    if (isBinding(condition)) {
+      this.add(scope, condition["@path"], leaf({ type: "boolean" }, { source: scope.component.id, reads: true }));
+    } else if (isCall(condition)) {
+      this.walkCall(scope, condition);
+      this.constrain(scope, condition);
+    }
+  }
+
+  /** The standard checks, as JSON Schema; `and` applies each of its parts, `or` and `not` add nothing. */
+  constrain(scope: Scope, call: { "@call": string; args?: Json }): void {
+    const args = call.args ?? {};
+    if (call["@call"] === "and" && Array.isArray(args.values)) {
+      for (const part of args.values) if (isCall(part)) this.constrain(scope, part);
+      return;
+    }
+    const target = args.value;
+    if (!isBinding(target)) return;
+    const source = scope.component.id;
+    let constraints: JsonSchema;
+    let required = false;
+    switch (call["@call"]) {
+      case "required":
+        required = true;
+        constraints = {};
+        break;
+      case "email":
+        constraints = { format: "email" };
+        break;
+      case "regex":
+        constraints = typeof args.pattern === "string" ? { pattern: args.pattern } : {};
+        break;
+      case "length":
+        constraints = {
+          ...(typeof args.min === "number" ? { minLength: args.min } : {}),
+          ...(typeof args.max === "number" ? { maxLength: args.max } : {}),
+        };
+        break;
+      case "numeric":
+        constraints = {
+          ...(typeof args.min === "number" ? { minimum: args.min } : {}),
+          ...(typeof args.max === "number" ? { maximum: args.max } : {}),
+        };
+        break;
+      default:
+        return;
+    }
+    const node = leaf({}, { source, required });
+    node.constraints = constraints;
+    this.add(scope, target["@path"], node);
+  }
+
+  add(scope: Scope, path: string, node: Node): void {
+    this.root = insert(this.root, pathKeys(path, scope.base), node, this.problems);
+  }
+}
+
+/**
+ * The JSON Schema of a surface's data model: what populates it (every path it binds) and what a submit sends (the
+ * paths its inputs edit), plus the paths nothing types and any problems found.
+ */
+export function surfaceSchema(
+  catalog: CatalogDocument,
+  components: SurfaceComponent[],
+  options: Options = {},
+): SurfaceSchema {
+  const walk = new Walk(catalog, components, options);
+  walk.run(components);
+  const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
+  return {
+    populate: { ...header, ...populateSchema(walk.root) },
+    submit: { ...header, ...submitSchema(walk.root) },
+    unresolved: unresolvedPaths(walk.root),
+    problems: walk.problems,
+  };
+}

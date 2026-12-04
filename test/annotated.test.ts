@@ -1,0 +1,212 @@
+// A small catalog annotated the way roux's would be: a Stat whose `format` picks its value's type, a NumberField with
+// constraints from its props, and a DataTable whose columns name the fields of a page of records.
+import Ajv2020 from "ajv/dist/2020";
+import { describe, expect, it } from "vitest";
+import { surfaceSchema, type CatalogDocument, type Sidecar } from "../src";
+import extension from "../schema/value-schema.schema.json";
+import basic from "./fixtures/basic-catalog.json";
+
+const dynamic = (type: string) => ({ $ref: `common_types.json#/$defs/Dynamic${type}` });
+
+const catalog: CatalogDocument = {
+  catalogId: "https://example.com/catalog.json",
+  metadata: {
+    extensions: {
+      valueSchema: {
+        version: "1",
+        types: {
+          money: {
+            title: "Money",
+            type: "object",
+            properties: { minorUnits: { type: "integer" }, currency: { type: "string", pattern: "^[A-Z]{3}$" } },
+            required: ["minorUnits", "currency"],
+          },
+          page: {
+            type: "object",
+            properties: {
+              data: { type: "array", items: { $record: true } },
+              pagination: { type: "object", properties: { page: { type: "integer" }, total: { type: "integer" } } },
+            },
+            required: ["data", "pagination"],
+          },
+        },
+      },
+    },
+  },
+  components: {
+    Column: { type: "object", properties: { children: { $ref: "common_types.json#/$defs/ChildList" } } },
+    Stat: {
+      type: "object",
+      properties: { label: { type: "string" }, value: dynamic("Value"), format: { enum: ["number", "money"] } },
+      metadata: {
+        extensions: {
+          valueSchema: { binds: { value: { select: "/format", cases: { money: "money" }, default: "number" } } },
+        },
+      },
+    },
+    NumberField: {
+      type: "object",
+      properties: { value: dynamic("Value"), min: { type: "number" }, max: { type: "number" } },
+      metadata: {
+        extensions: {
+          valueSchema: {
+            binds: {
+              value: {
+                type: "number",
+                nullable: true,
+                mode: "readWrite",
+                constraints: { minimum: { "@prop": "/min" }, maximum: { "@prop": "/max" } },
+              },
+            },
+          },
+        },
+      },
+    },
+    DataTable: {
+      type: "object",
+      properties: { rows: dynamic("Value"), columns: { type: "array" }, actions: { type: "array" } },
+      metadata: {
+        extensions: {
+          valueSchema: {
+            binds: {
+              rows: {
+                container: "page",
+                fields: [
+                  {
+                    name: "/columns/*/field",
+                    select: "/columns/*/format",
+                    cases: { money: "money", date: "date", number: "number" },
+                    default: "text",
+                    nullable: true,
+                  },
+                  { name: "/actions/*/when", type: "boolean" },
+                  { name: "/actions/*/context/*" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+describe("an annotated catalog", () => {
+  const result = surfaceSchema(catalog, [
+    { id: "root", component: "Column", children: ["owed", "count", "qty", "jobs"] },
+    { id: "owed", component: "Stat", label: "Owed", value: { "@path": "/summary/owed" }, format: "money" },
+    { id: "count", component: "Stat", label: "Jobs", value: { "@path": "/summary/count" } },
+    { id: "qty", component: "NumberField", value: { "@path": "/draft/quantity" }, min: 1, max: 99 },
+    {
+      id: "jobs",
+      component: "DataTable",
+      rows: { "@path": "/jobs" },
+      columns: [
+        { header: "Customer", field: "customer" },
+        { header: "Due", field: "due", format: "date" },
+        { header: "Total", field: "total", format: "money" },
+      ],
+      actions: [{ label: "Complete", event: "completeJob", context: { id: "id" }, when: "canComplete" }],
+    },
+  ]);
+
+  it("picks a leaf's type from a sibling prop, falling back to the default", () => {
+    expect(result.problems).toEqual([]);
+    const summary = (result.populate.properties as Record<string, { properties: Record<string, unknown> }>).summary;
+    expect(summary?.properties.owed).toMatchObject({ title: "Money", type: "object" });
+    expect(summary?.properties.count).toEqual({ type: "number" });
+  });
+
+  it("takes constraints from the component's props and leaves an edited value out of what populates", () => {
+    const draft = (result.populate.properties as Record<string, unknown>).draft;
+    expect(draft).toEqual({
+      type: "object",
+      properties: { quantity: { type: ["number", "null"], minimum: 1, maximum: 99 } },
+    });
+    expect(result.populate.required).not.toContain("draft");
+    expect(result.submit.properties).toEqual({ draft });
+  });
+
+  it("builds a generic component's records from the fields its literal props name, in its container", () => {
+    const jobs = (result.populate.properties as Record<string, unknown>).jobs;
+    expect(jobs).toEqual({
+      type: "object",
+      properties: {
+        data: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              customer: { type: ["string", "null"] },
+              due: { type: ["string", "null"], format: "date" },
+              total: expect.objectContaining({ title: "Money", type: ["object", "null"] }),
+              canComplete: { type: "boolean" },
+              id: {},
+            },
+            required: ["customer", "due", "total", "canComplete", "id"],
+          },
+        },
+        pagination: {
+          type: "object",
+          properties: { page: { type: "integer" }, total: { type: "integer" } },
+        },
+      },
+      required: ["data", "pagination"],
+    });
+    expect(result.unresolved).toEqual(["/jobs/data/*/id"]);
+  });
+});
+
+describe("a sidecar", () => {
+  const sidecar: Sidecar = {
+    catalogId: (basic as { catalogId: string }).catalogId,
+    components: {
+      // For an app whose date inputs pick a date, or a date and a time.
+      DateTimeInput: {
+        binds: { value: { select: "/enableTime", cases: { true: "dateTime" }, default: "date", mode: "readWrite" } },
+      },
+    },
+  };
+
+  it("annotates a catalog you don't own", () => {
+    const result = surfaceSchema(
+      basic as unknown as CatalogDocument,
+      [
+        { id: "root", component: "Column", children: ["day", "at"] },
+        { id: "day", component: "DateTimeInput", enableDate: true, value: { "@path": "/visit/day" } },
+        { id: "at", component: "DateTimeInput", enableDate: true, enableTime: true, value: { "@path": "/visit/at" } },
+      ],
+      { sidecar },
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.submit.properties).toEqual({
+      visit: {
+        type: "object",
+        properties: { day: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } },
+      },
+    });
+  });
+
+  it("is ignored, with a problem, when it names another catalog", () => {
+    const result = surfaceSchema(basic as unknown as CatalogDocument, [], { sidecar: { ...sidecar, catalogId: "x" } });
+    expect(result.problems).toHaveLength(1);
+  });
+});
+
+describe("the extension's own schema", () => {
+  const ajv = new Ajv2020({ strict: false });
+  ajv.addSchema(extension);
+  const check = (def: string, value: unknown) => ajv.validate(`${extension.$id}#/$defs/${def}`, value);
+
+  it("accepts the annotations above", () => {
+    expect(check("CatalogExtension", catalog.metadata?.extensions?.valueSchema)).toBe(true);
+    for (const component of Object.values(catalog.components)) {
+      const own = component.metadata?.extensions?.valueSchema;
+      if (own !== undefined) expect(check("ComponentExtension", own)).toBe(true);
+    }
+  });
+
+  it("refuses a misspelled keyword", () => {
+    expect(check("ComponentExtension", { binds: { value: { tpye: "number" } } })).toBe(false);
+  });
+});
