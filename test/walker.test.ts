@@ -421,7 +421,7 @@ describe("events", () => {
 
 const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument => ({
   catalogId: "annotated",
-  metadata: { extensions: { valueSchema: { types: { code: { type: "string", pattern: "^[A-Z]+$" } } } } },
+  metadata: { extensions: { com_jwcarman_valueSchema: { types: { code: { type: "string", pattern: "^[A-Z]+$" } } } } },
   components: {
     Plain: { type: "object", properties: { value: common("DynamicValue") }, metadata: {} },
     Bare: { type: "object", properties: { value: common("DynamicValue") }, metadata: { extensions: {} } },
@@ -430,7 +430,7 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
       properties: { value: common("DynamicValue"), kind: {}, toString: common("DynamicValue") },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               value: { select: "/kind", cases: { "1": "integer", true: "boolean", text: "text", code: "code" }, default: "date" },
               toString: { select: "/kind" },
@@ -444,7 +444,7 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
       properties: { value: common("DynamicValue"), min: {}, max: {}, step: {} },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               value: {
                 type: "number",
@@ -461,7 +461,7 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
       properties: { record: common("DynamicValue"), fields: {}, container: {} },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               record: {
                 mode: "write",
@@ -491,6 +491,17 @@ describe("annotations", () => {
       { id: "b", component: "Bare", value: { "@path": "/b" } },
     ]);
     expect(result.unresolved).toEqual(["/p", "/b"]);
+  });
+
+  it("ignore the old, unprefixed valueSchema key", () => {
+    const result = run([{ id: "o", component: "Old", value: { "@path": "/o" } }], {
+      Old: {
+        type: "object",
+        properties: { value: common("DynamicValue") },
+        metadata: { extensions: { valueSchema: { binds: { value: { type: "number" } } } } },
+      },
+    });
+    expect(result.unresolved).toEqual(["/o"]);
   });
 
   it("pick a case by a string, number or boolean prop, else the default", () => {
@@ -550,7 +561,7 @@ describe("annotations", () => {
       properties: { record: common("DynamicValue"), fields: {} },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               record: {
                 container: { type: "object", properties: { data: { $record: true }, total: { type: "integer" } } },
@@ -584,7 +595,7 @@ describe("annotations", () => {
       type: "object",
       properties: { record: common("DynamicValue"), fields: {} },
       metadata: {
-        extensions: { valueSchema: { binds: { record: { container, fields: [{ name: "/fields/*", type: "text" }] } } } },
+        extensions: { com_jwcarman_valueSchema: { binds: { record: { container, fields: [{ name: "/fields/*", type: "text" }] } } } },
       },
     });
     const containers = {
@@ -683,7 +694,7 @@ describe("maps and select fallbacks", () => {
     catalogId: "charts",
     metadata: {
       extensions: {
-        valueSchema: { types: { byId: { type: "object", additionalProperties: { $record: true } } } },
+        com_jwcarman_valueSchema: { types: { byId: { type: "object", additionalProperties: { $record: true } } } },
       },
     },
     components: {
@@ -692,7 +703,7 @@ describe("maps and select fallbacks", () => {
         properties: { data: common("DynamicValue"), series: {}, format: {} },
         metadata: {
           extensions: {
-            valueSchema: {
+            com_jwcarman_valueSchema: {
               binds: {
                 data: {
                   container: "byId",

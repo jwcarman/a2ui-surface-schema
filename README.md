@@ -76,7 +76,7 @@ if (fatal.length > 0) throw new SurfaceSchemaError(fatal);
 
 Each bound path is typed by the strongest source that says anything about it:
 
-1. **The catalog's own annotations**: `metadata.extensions.valueSchema` on a component (below).
+1. **The catalog's own annotations**: `metadata.extensions.com_jwcarman_valueSchema` on a component (below).
 2. **A sidecar**: the same annotations kept in a separate file, keyed by `catalogId`, for a catalog you don't own.
    Pass it as `surfaceSchema(catalog, components, { sidecar })`.
 3. **Inference** from the A2UI common type the prop is declared with:
@@ -115,6 +115,7 @@ anything, the fields of a table's rows, and which paths an input edits.
 
 ## The `valueSchema` extension
 
+Its key is `com_jwcarman_valueSchema`: A2UI v1.0 requires a third-party extension's key to be prefixed by its owner.
 The extension's own schema is [`schema/value-schema.schema.json`](schema/value-schema.schema.json), also served at
 `https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`.
 
@@ -123,7 +124,7 @@ The extension's own schema is [`schema/value-schema.schema.json`](schema/value-s
 override them. Money isn't a default, because catalogs disagree on its shape.
 
 ```json
-"metadata": { "extensions": { "valueSchema": {
+"metadata": { "extensions": { "com_jwcarman_valueSchema": {
   "version": "1",
   "types": {
     "money": { "title": "Money", "type": "object", "required": ["minorUnits", "currency"],
@@ -135,8 +136,8 @@ override them. Money isn't a default, because catalogs disagree on its shape.
 } } }
 ```
 
-**Annotations**, per component, under its `metadata.extensions.valueSchema.binds`, one per bindable prop. There are
-four patterns.
+**Annotations**, per component, under its `metadata.extensions.com_jwcarman_valueSchema.binds`, one per bindable
+prop. There are four patterns.
 
 A fixed type, with the user editing it and constraints taken from the component's props:
 
@@ -171,9 +172,10 @@ keep the tighter value; and an untyped use (`{}`) takes the other's type.
 
 ## Status
 
-Unreleased. Not yet done:
+Published on npm; the latest release is in the [changelog](CHANGELOG.md). Before 1.0 a minor version may change the
+API, and it may well change once the first real catalog (roux's) adopts the `valueSchema` extension. Not yet done:
 
-- parity with roux's `surfaceTypes` test suite, the first catalog to adopt the extension;
+- parity with roux's `surfaceTypes` test suite;
 - a validation helper wrapping a validator around the schemas;
 - roux's own row actions (a DataTable's `actions` send row fields, not A2UI `Action`s), so they get no event schema
   yet.

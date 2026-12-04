@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: the extension's key is `com_jwcarman_valueSchema`, not `valueSchema`, on the catalog and on each
+  component (`metadata.extensions.com_jwcarman_valueSchema`). A2UI v1.0 requires a third-party extension's key to be
+  prefixed by its owner. A catalog still using `valueSchema` is read as having no annotations.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

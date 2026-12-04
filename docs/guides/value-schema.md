@@ -1,7 +1,9 @@
 # The valueSchema Extension
 
-A catalog says what its bindable props hold under `metadata.extensions.valueSchema`. A2UI v1.0 lets any catalog carry
-extensions there; extension keys must be identifiers, so the key is `valueSchema`.
+A catalog says what its bindable props hold under `metadata.extensions.com_jwcarman_valueSchema`. A2UI v1.0 lets any
+catalog carry extensions there, and requires a third-party extension's key to start with an identifier for whoever
+owns it (`a2ui_` is reserved for A2UI's own), so the key is the reversed domain `com_jwcarman_` and then
+`valueSchema`. These pages call it the valueSchema extension for short.
 
 The extension's own JSON Schema is published at
 [`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`](../schema/value-schema.schema.json).
@@ -12,7 +14,7 @@ Its `$defs` describe each part: `CatalogExtension`, `ComponentExtension` and `Si
 Value types are named JSON Schema fragments, declared once per catalog:
 
 ```json
-"metadata": { "extensions": { "valueSchema": {
+"metadata": { "extensions": { "com_jwcarman_valueSchema": {
   "version": "1",
   "types": {
     "money": { "title": "Money", "type": "object", "required": ["minorUnits", "currency"],
@@ -50,8 +52,8 @@ answers to is an `unknownValueType` problem.
 
 ## Annotations
 
-Each component lists its bindable props under its own `metadata.extensions.valueSchema.binds`. An annotation replaces
-inference for that prop. There are four patterns.
+Each component lists its bindable props under its own `metadata.extensions.com_jwcarman_valueSchema.binds`. An
+annotation replaces inference for that prop. There are four patterns.
 
 ### A fixed type
 
@@ -64,7 +66,7 @@ missing or bound.
 "NumberField": {
   "properties": { "value": { "$ref": "common_types.json#/$defs/DynamicValue" },
                   "min": { "type": "number" }, "max": { "type": "number" } },
-  "metadata": { "extensions": { "valueSchema": { "binds": {
+  "metadata": { "extensions": { "com_jwcarman_valueSchema": { "binds": {
     "value": { "type": "number", "nullable": true, "mode": "readWrite",
                "constraints": { "minimum": { "@prop": "/min" }, "maximum": { "@prop": "/max" } } }
   } } } }

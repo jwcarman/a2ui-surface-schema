@@ -92,5 +92,5 @@ fills it in then needs only the schema, not the whole catalog.
 
 !!! note "Status"
 
-    Unreleased: the package isn't on npm yet. The API may still change once the first real catalog (roux's) adopts
-    the `valueSchema` extension.
+    Published on npm as `@jwcarman/a2ui-surface-schema`, before 1.0: a minor version may change the API, and it may well
+    change once the first real catalog (roux's) adopts the `valueSchema` extension.

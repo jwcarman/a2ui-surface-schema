@@ -166,7 +166,7 @@ class Walk {
     this.#byId = new Map(components.map((component) => [component.id, component]));
     const types = {
       ...this.#sidecar?.types,
-      ...catalog.metadata?.extensions?.valueSchema?.types,
+      ...catalog.metadata?.extensions?.com_jwcarman_valueSchema?.types,
     };
     this.resolve = resolver(types, (name) =>
       this.problems.push({ code: "unknownValueType", message: `No value type is named "${name}".` }),
@@ -223,7 +223,7 @@ class Walk {
   // Annotations.
 
   bindsOf(name: string, schema: CatalogDocument["components"][string]): Record<string, BindAnnotation> {
-    const own: ComponentExtension | undefined = schema.metadata?.extensions?.valueSchema;
+    const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
     const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
     return { ...side?.binds, ...own?.binds };
   }

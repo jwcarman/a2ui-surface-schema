@@ -12,7 +12,7 @@ const catalog: CatalogDocument = {
   catalogId: "https://example.com/catalog.json",
   metadata: {
     extensions: {
-      valueSchema: {
+      com_jwcarman_valueSchema: {
         version: "1",
         types: {
           money: {
@@ -40,7 +40,7 @@ const catalog: CatalogDocument = {
       properties: { label: { type: "string" }, value: dynamic("Value"), format: { enum: ["number", "money"] } },
       metadata: {
         extensions: {
-          valueSchema: { binds: { value: { select: "/format", cases: { money: "money" }, default: "number" } } },
+          com_jwcarman_valueSchema: { binds: { value: { select: "/format", cases: { money: "money" }, default: "number" } } },
         },
       },
     },
@@ -49,7 +49,7 @@ const catalog: CatalogDocument = {
       properties: { value: dynamic("Value"), min: { type: "number" }, max: { type: "number" } },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               value: {
                 type: "number",
@@ -67,7 +67,7 @@ const catalog: CatalogDocument = {
       properties: { rows: dynamic("Value"), columns: { type: "array" }, actions: { type: "array" } },
       metadata: {
         extensions: {
-          valueSchema: {
+          com_jwcarman_valueSchema: {
             binds: {
               rows: {
                 container: "page",
@@ -201,7 +201,7 @@ describe("an annotation's unknown value type", () => {
       components: {
         Stat: {
           ...catalog.components.Stat,
-          metadata: { extensions: { valueSchema: { binds: { value: { type: "currency" } } } } },
+          metadata: { extensions: { com_jwcarman_valueSchema: { binds: { value: { type: "currency" } } } } },
         },
       },
     };
@@ -217,9 +217,9 @@ describe("the extension's own schema", () => {
   const check = (def: string, value: unknown) => ajv.validate(`${extension.$id}#/$defs/${def}`, value);
 
   it("accepts the annotations above", () => {
-    expect(check("CatalogExtension", catalog.metadata?.extensions?.valueSchema)).toBe(true);
+    expect(check("CatalogExtension", catalog.metadata?.extensions?.com_jwcarman_valueSchema)).toBe(true);
     for (const component of Object.values(catalog.components)) {
-      const own = component.metadata?.extensions?.valueSchema;
+      const own = component.metadata?.extensions?.com_jwcarman_valueSchema;
       if (own !== undefined) expect(check("ComponentExtension", own)).toBe(true);
     }
   });

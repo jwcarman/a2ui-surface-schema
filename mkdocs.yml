@@ -68,7 +68,7 @@ plugins:
         a2ui-surface-schema is a TypeScript library (npm @jwcarman/a2ui-surface-schema) that derives
         JSON Schema 2020-12 for an A2UI v1.0 surface's data model from its catalog: populate (every
         bound path), submit (the paths inputs edit) and one schema per event context. Types come from
-        the catalog's metadata.extensions.valueSchema annotations, a sidecar file, or inference from
+        the catalog's metadata.extensions.com_jwcarman_valueSchema annotations, a sidecar file, or inference from
         A2UI's common types. Unexpected input throws SurfaceSchemaError unless problems are collected.
       sections:
         Start here:

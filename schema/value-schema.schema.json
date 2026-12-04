@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json",
   "title": "valueSchema: A2UI catalog extension",
-  "description": "What a catalog's bindable props hold, so a surface's data model can be derived as JSON Schema. It lives at metadata.extensions.valueSchema: the catalog's (a CatalogExtension), each component's (a ComponentExtension), or a sidecar file kept beside a catalog you don't own (a Sidecar).",
+  "description": "What a catalog's bindable props hold, so a surface's data model can be derived as JSON Schema. It lives at metadata.extensions.com_jwcarman_valueSchema: the catalog's (a CatalogExtension), each component's (a ComponentExtension), or a sidecar file kept beside a catalog you don't own (a Sidecar).",
   "$defs": {
     "TypeRef": {
       "description": "A value type: its name (a default such as text or date, or one the catalog declares), { \"array\": TypeRef }, or an inline JSON Schema.",

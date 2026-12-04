@@ -92,10 +92,10 @@ type JsonSchema = { [keyword: string]: unknown };
 /** An A2UI v1.0 catalog document (the parts this library reads). */
 interface CatalogDocument {
   catalogId: string;
-  components: Record<string, JsonSchema & { metadata?: { extensions?: { valueSchema?: ComponentExtension } } }>;
+  components: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }>;
   functions?: Record<string, JsonSchema>;
   $defs?: Record<string, JsonSchema>;
-  metadata?: { extensions?: { valueSchema?: CatalogExtension } };
+  metadata?: { extensions?: { com_jwcarman_valueSchema?: CatalogExtension } };
 }
 
 /** One component of a surface, as `updateComponents` sends it. */
@@ -116,13 +116,13 @@ type TypeRef = string | { array: TypeRef } | JsonSchema;
 
 type Mode = "read" | "write" | "readWrite";
 
-/** `metadata.extensions.valueSchema` on the catalog. */
+/** `metadata.extensions.com_jwcarman_valueSchema` on the catalog. */
 interface CatalogExtension {
   version?: string;
   types?: Record<string, JsonSchema>;
 }
 
-/** `metadata.extensions.valueSchema` on a component. */
+/** `metadata.extensions.com_jwcarman_valueSchema` on a component. */
 interface ComponentExtension {
   binds?: Record<string, BindAnnotation>;
 }

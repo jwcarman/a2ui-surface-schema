@@ -55,12 +55,12 @@ export interface BindAnnotation {
   container?: TypeRef;
 }
 
-/** `metadata.extensions.valueSchema` on a catalog component. */
+/** `metadata.extensions.com_jwcarman_valueSchema` on a catalog component. */
 export interface ComponentExtension {
   binds?: Record<string, BindAnnotation>;
 }
 
-/** `metadata.extensions.valueSchema` on the catalog itself. */
+/** `metadata.extensions.com_jwcarman_valueSchema` on the catalog itself. */
 export interface CatalogExtension {
   version?: string;
   /** Named value types: each a JSON Schema fragment. They extend and override the defaults. */
@@ -79,10 +79,10 @@ export interface Sidecar extends CatalogExtension {
 /** An A2UI v1.0 catalog document (the parts this library reads). */
 export interface CatalogDocument {
   catalogId: string;
-  components: Record<string, JsonSchema & { metadata?: { extensions?: { valueSchema?: ComponentExtension } } }>;
+  components: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }>;
   functions?: Record<string, JsonSchema>;
   $defs?: Record<string, JsonSchema>;
-  metadata?: { extensions?: { valueSchema?: CatalogExtension } };
+  metadata?: { extensions?: { com_jwcarman_valueSchema?: CatalogExtension } };
 }
 
 /** One component of a surface, as `updateComponents` sends it. */

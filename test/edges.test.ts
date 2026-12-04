@@ -166,7 +166,7 @@ function annotated(binds: Record<string, unknown>, extra: Record<string, unknown
       Thing: {
         type: "object",
         allOf: [{ $ref: "#/$defs/Shown" }, { type: "object", properties: { value: dynamicValue, ...extra } }],
-        metadata: { extensions: { valueSchema: { binds } } },
+        metadata: { extensions: { com_jwcarman_valueSchema: { binds } } },
       } as CatalogDocument["components"][string],
     },
   };

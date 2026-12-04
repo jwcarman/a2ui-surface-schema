@@ -2,7 +2,7 @@
 
 Each bound path is typed by the strongest source that says anything about it:
 
-1. **The catalog's own annotations**: `metadata.extensions.valueSchema` on the component. See
+1. **The catalog's own annotations**: `metadata.extensions.com_jwcarman_valueSchema` on the component. See
    [The valueSchema Extension](value-schema.md).
 2. **A sidecar**: the same annotations kept in a separate file, for a catalog you don't own.
 3. **Inference** from the A2UI common type the prop is declared with.
