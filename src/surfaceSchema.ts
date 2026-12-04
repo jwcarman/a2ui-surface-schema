@@ -225,7 +225,7 @@ class Walk {
     const use = { source, reads: mode !== "write", writes: mode !== "read" };
     let node: Node;
     if (annotation.fields !== undefined) {
-      const record = this.record(scope.component, annotation.fields, source);
+      const record = this.record(scope.component, annotation.fields, use);
       node = this.contain(annotation.container ?? "one", record, source);
       node.reads = use.reads;
       node.writes = use.writes;
@@ -236,15 +236,20 @@ class Walk {
     this.add(scope, value["@path"], node);
   }
 
-  /** The record a generic component's literal props name the fields of. */
-  record(component: SurfaceComponent, fields: FieldRule[], source: string): ObjectNode {
+  /** The record a generic component's literal props name the fields of; its fields are used as the path is. */
+  record(
+    component: SurfaceComponent,
+    fields: FieldRule[],
+    use: { source: string; reads: boolean; writes: boolean },
+  ): ObjectNode {
+    const source = use.source;
     let record = objectNode(source);
     for (const rule of fields) {
       for (const match of matchAll(component, rule.name)) {
         if (typeof match.value !== "string") continue;
         const field = leaf(
           this.typeOf(rule, component, match.stars),
-          { source, reads: true, optional: rule.optional === true },
+          { ...use, optional: rule.optional === true, required: rule.optional !== true },
           rule.nullable ?? false,
         );
         record = insert(record, [match.value], field, this.problems);
