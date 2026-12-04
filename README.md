@@ -1,5 +1,6 @@
 # a2ui-surface-schema
 
+[![Docs](https://img.shields.io/badge/docs-jwcarman.github.io-3a4bc7)](https://jwcarman.github.io/a2ui-surface-schema/)
 [![CI](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
@@ -9,6 +10,8 @@
 [![A2UI v1.0](https://img.shields.io/badge/A2UI-v1.0-6f42c1)](https://a2ui.org)
 
 Derive a JSON Schema for an [A2UI](https://a2ui.org) surface's data model from its catalog.
+
+**Documentation: [jwcarman.github.io/a2ui-surface-schema](https://jwcarman.github.io/a2ui-surface-schema/)**
 
 An A2UI surface is composed at runtime: the agent picks components from a catalog and binds their props to paths in
 a data model (`{"@path": "/contact/name"}`). This library walks the surface and answers one question: what shape must
@@ -111,7 +114,8 @@ anything, the fields of a table's rows, and which paths an input edits.
 
 ## The `valueSchema` extension
 
-The extension's own schema is [`schema/value-schema.schema.json`](schema/value-schema.schema.json).
+The extension's own schema is [`schema/value-schema.schema.json`](schema/value-schema.schema.json), also served at
+`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`.
 
 **Value types**, once per catalog. Each is a JSON Schema fragment. The defaults are `text`, `id`, `email`, `url`,
 `date`, `time`, `dateTime`, `number`, `integer`, `boolean`, `textList` and `any`; a catalog adds its own and may

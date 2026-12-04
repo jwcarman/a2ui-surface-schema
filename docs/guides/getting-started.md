@@ -1,0 +1,131 @@
+# Getting Started
+
+## Install
+
+```sh
+npm install @jwcarman/a2ui-surface-schema
+```
+
+!!! warning "Not published yet"
+
+    The package isn't on npm yet. Until it is, build it from a clone of the repository (`npm ci && npm run build`)
+    and depend on that folder.
+
+The library is ESM only and has no runtime dependencies. You'll want a JSON Schema validator to use its output;
+these docs use [Ajv](https://ajv.js.org).
+
+## A worked example
+
+Take a contact form drawn from A2UI's basic catalog: a heading, two text fields with checks, and a Save button that
+sends an event.
+
+```json
+[
+  { "id": "root", "component": "Column", "children": ["title", "name", "email", "save"] },
+  { "id": "title", "component": "Text", "text": { "@path": "/contact/displayName" } },
+  { "id": "name", "component": "TextField", "label": "Name", "value": { "@path": "/contact/name" },
+    "@checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } },
+                  "message": "Name is required" }] },
+  { "id": "email", "component": "TextField", "label": "Email", "value": { "@path": "/contact/email" },
+    "@checks": [{ "condition": { "@call": "email", "args": { "value": { "@path": "/contact/email" } } },
+                  "message": "Not an email" }] },
+  { "id": "saveLabel", "component": "Text", "text": "Save" },
+  { "id": "save", "component": "Button", "child": "saveLabel",
+    "action": { "event": { "name": "save",
+                           "context": { "id": { "@path": "/contact/id" }, "name": { "@path": "/contact/name" } } } } }
+]
+```
+
+Pass the catalog document and the components:
+
+```ts
+import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
+
+const { populate, submit, events, unresolved } = surfaceSchema(catalog, components);
+```
+
+**`populate`** has every bound path. `displayName` is shown and nothing edits it, so it's required. `name` and
+`email` are edited by the text fields, so the renderer creates them and they're optional. `id` is read by the
+event, so it must be there too.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contact": {
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "id": {}
+      },
+      "required": ["displayName", "id"]
+    }
+  },
+  "required": ["contact"]
+}
+```
+
+**`submit`** has only what the user edits. The `required` check makes `name` required, and the `email` check adds
+`format: "email"`.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contact": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" }
+      },
+      "required": ["name"]
+    }
+  },
+  "required": ["contact"]
+}
+```
+
+**`events.save`** is the context the renderer sends when Save is pressed: exactly `id` and `name`.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": { "id": {}, "name": { "type": "string" } },
+  "required": ["id", "name"],
+  "additionalProperties": false
+}
+```
+
+**`unresolved`** is `["/contact/id"]`: nothing in the surface says what type `id` holds, so it accepts anything. An
+annotation would pin it down; see [Where Types Come From](type-sources.md).
+
+## Validating
+
+The schemas are JSON Schema 2020-12, so use Ajv's 2020 build. `format` needs `ajv-formats`.
+
+```ts
+import Ajv2020 from "ajv/dist/2020";
+import addFormats from "ajv-formats";
+
+const ajv = addFormats(new Ajv2020({ allErrors: true }));
+const checkSave = ajv.compile(events.save);
+
+// When the renderer sends an action:
+if (action.name === "save" && !checkSave(action.context)) {
+  throw new Error(ajv.errorsText(checkSave.errors));
+}
+```
+
+Derive the schemas once per surface, when the agent sends `updateComponents`, and keep the compiled validators
+beside the surface.
+
+## When the surface is wrong
+
+If the surface has something unexpected in it, such as a component the catalog doesn't define, `surfaceSchema`
+throws a `SurfaceSchemaError` that lists every problem it found. See [Unexpected Input](problems.md) for the codes,
+and for how to collect problems instead of throwing.

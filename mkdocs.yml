@@ -1,0 +1,101 @@
+site_name: a2ui-surface-schema
+site_description: Derive JSON Schema for an A2UI surface's data model from its catalog.
+site_url: https://jwcarman.github.io/a2ui-surface-schema/
+repo_url: https://github.com/jwcarman/a2ui-surface-schema
+repo_name: jwcarman/a2ui-surface-schema
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+
+validation:
+  anchors: warn
+  links:
+    absolute_links: warn
+
+exclude_docs: |
+  /requirements.*
+
+theme:
+  name: material
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  font:
+    text: Source Sans 3
+    code: JetBrains Mono
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+# Declaring plugins replaces MkDocs' default list, so search is named here too.
+plugins:
+  - search
+  # https://llmstxt.org: an index of the docs for coding agents at /llms.txt, every page in
+  # one file at /llms-full.txt, and a Markdown copy of each page beside its HTML.
+  - llmstxt:
+      full_output: llms-full.txt
+      markdown_description: |
+        a2ui-surface-schema is a TypeScript library (npm @jwcarman/a2ui-surface-schema) that derives
+        JSON Schema 2020-12 for an A2UI v1.0 surface's data model from its catalog: populate (every
+        bound path), submit (the paths inputs edit) and one schema per event context. Types come from
+        the catalog's metadata.extensions.valueSchema annotations, a sidecar file, or inference from
+        A2UI's common types. Unexpected input throws SurfaceSchemaError unless problems are collected.
+      sections:
+        Start here:
+          - index.md: what the library does and why
+          - guides/getting-started.md: installing, a worked example, validating with Ajv
+          - guides/schemas.md: what populate, submit and events hold, and how uses of one path merge
+        Types:
+          - guides/type-sources.md: annotations, sidecars, inference from common types, function calls and checks
+          - guides/value-schema.md: the valueSchema extension, value types and the four annotation patterns
+        Reference:
+          - guides/problems.md: the problem codes, throwing and collecting
+          - reference/api.md: every export, its options and result
+        Optional:
+          - contributing.md: tests, coverage, mutation testing and the docs build
+
+extra_css:
+  - stylesheets/jwcarman.css
+  - stylesheets/surface-schema.css
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Getting Started: guides/getting-started.md
+      - The Three Schemas: guides/schemas.md
+      - Where Types Come From: guides/type-sources.md
+      - The valueSchema Extension: guides/value-schema.md
+      - Unexpected Input: guides/problems.md
+  - Reference:
+      - API: reference/api.md
+  - Contributing: contributing.md

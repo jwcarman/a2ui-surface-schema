@@ -1,0 +1,62 @@
+# The Three Schemas
+
+`surfaceSchema` walks the surface from `root` through every child and template, then visits any component nothing
+listed. Each binding it finds is a *use* of a path: a component shows it, an input edits it, a check constrains it, or
+an event reads it. All the uses of a path are merged into one node, and the tree of nodes is written out three ways.
+
+## Populate
+
+What the data model must hold for the surface to render completely. Use it to check what the agent sends in
+(`updateDataModel`), or as the input schema of a tool that fills in a saved surface.
+
+- Every bound path is there.
+- A key is **required** when something shows it and nothing edits it, or when it holds such a thing. A path that only
+  inputs edit is optional: the renderer creates it as the user types.
+- A path an event reads is required, whatever its type, since the event can't be sent without it.
+- A template's list is required, even when its items bind nothing.
+- Constraints from checks are kept here too, so a value the agent puts in an input is checked the same way the user's
+  would be.
+
+## Submit
+
+What the paths the user edits hold when they act. Use it to check a whole form's values on the server.
+
+- Only paths some input edits are here, with the objects and arrays that hold them.
+- A key is **required** when a `required` check names it, or when it holds such a key.
+- Checks become JSON Schema keywords: `email` is `format: "email"`, `length` is `minLength`/`maxLength`, `numeric` is
+  `minimum`/`maximum`, `regex` is `pattern`. Inside an `and`, each part applies; `or` and `not` add nothing, since
+  JSON Schema can't say them about one value without losing the others.
+
+## Events
+
+One schema per event name, for the `context` the renderer sends when the user acts. Use it to check each action that
+comes back.
+
+- The schema has exactly the context's keys (`additionalProperties: false`), all required.
+- A bound value is typed by everything the surface does with that path, so `{"@path": "/contact/name"}` is a string
+  when a text field edits it.
+- A literal is that exact value (`const`).
+- A function call is typed by its catalog definition's `returnType` (`string`, `number`, `boolean`, `array` or
+  `object`). `@index` is a non-negative integer.
+- An event name sent from two places with different contexts gets `anyOf` of both. The same context sent twice is one
+  schema.
+
+An action that is a `functionCall` runs on the client and sends no event, so it gets no schema here, but the paths its
+arguments read are still typed.
+
+## How uses of a path merge
+
+Two uses of one path must agree on its type. Where they don't, the walk reports a `conflictingTypes` problem and keeps
+the first use's type. Otherwise:
+
+| Uses | Result |
+| --- | --- |
+| a type and `{}` (anything) | the type |
+| an object and an object | their keys, each merged in turn |
+| an array and an array | their items, merged |
+| an object or an array, and `{}` | the object or array |
+| two bounds (`minimum`, `maxLength`, ...) | the tighter one |
+| any other differing constraint | both, under `allOf` |
+| a nullable use and a non-nullable one | not nullable; a use typed `{}` doesn't count |
+
+A path is required in populate if any use needs it, and edited if any use edits it.
