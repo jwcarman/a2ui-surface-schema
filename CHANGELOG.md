@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-04
+
 ### Added
 
 - **`surfaceSchema(catalog, components, options)`** derives JSON Schema 2020-12 for an A2UI v1.0 surface's data

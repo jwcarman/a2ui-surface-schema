@@ -1,5 +1,6 @@
 # a2ui-surface-schema
 
+[![npm](https://img.shields.io/npm/v/@jwcarman/a2ui-surface-schema)](https://www.npmjs.com/package/@jwcarman/a2ui-surface-schema)
 [![Docs](https://img.shields.io/badge/docs-jwcarman.github.io-3a4bc7)](https://jwcarman.github.io/a2ui-surface-schema/)
 [![CI](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
