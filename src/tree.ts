@@ -184,9 +184,12 @@ export function insert(root: ObjectNode, keys: string[], node: Node, problems: P
 /** The leaf's schema, its constraints, and null where every use allows it. */
 function leafSchema(node: Leaf): JsonSchema {
   const schema: JsonSchema = { ...node.schema, ...node.constraints };
-  if (!node.nullable) return schema;
-  if (typeof schema.type === "string") return { ...schema, type: [schema.type, "null"] };
-  if (Object.keys(schema).length === 0) return schema;
+  if (!node.nullable || Object.keys(schema).length === 0) return schema;
+  const types = typeof schema.type === "string" ? [schema.type] : schema.type;
+  // An enum or const would still turn null away, so only a bare type list takes it.
+  if (Array.isArray(types) && !("enum" in schema) && !("const" in schema)) {
+    return { ...schema, type: types.includes("null") ? types : [...types, "null"] };
+  }
   return { anyOf: [schema, { type: "null" }] };
 }
 

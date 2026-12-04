@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 
 - **Maps by id**: a container value type may hold its records under `additionalProperties`, giving
@@ -13,8 +15,15 @@ All notable changes to this project are documented in this file. The format foll
 - **`select` fallbacks**: `select` may be a list of pointers, the first that reaches a value picking (a series' own
   `format`, else its chart's).
 
+### Changed
+
+- A nullable value whose type is a list gets `"null"` added to the list (`{ "type": ["string", "number", "null"] }`)
+  instead of an `anyOf` beside `{ "type": "null" }`.
+
 ### Fixed
 
+- A nullable value with an `enum` or `const` accepts null: it is now offered beside them in an `anyOf`, where `"null"`
+  was added to its type and the `enum` still turned null away.
 - A prop declared as `anyOf` several Dynamic types (a Stat's value: a string or a number) is bindable, holding any of
   them; it was reported as `unexpectedBinding`.
 - A `cases` key named like an Object prototype member (`constructor`) no longer matches the prototype's.

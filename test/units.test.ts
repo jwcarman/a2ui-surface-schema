@@ -194,6 +194,10 @@ describe("writing out", () => {
     expect(write({ type: "string" })).toEqual({ type: ["string", "null"] });
     expect(write({})).toEqual({});
     expect(write({ enum: ["a"] })).toEqual({ anyOf: [{ enum: ["a"] }, { type: "null" }] });
+    expect(write({ type: ["string", "number"] })).toEqual({ type: ["string", "number", "null"] });
+    expect(write({ type: ["string", "null"] })).toEqual({ type: ["string", "null"] });
+    expect(write({ type: "string", enum: ["a"] })).toEqual({ anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] });
+    expect(write({ type: ["string"], const: "a" })).toEqual({ anyOf: [{ type: ["string"], const: "a" }, { type: "null" }] });
   });
 
   it("requires what is read and not written, at any depth, unless optional", () => {
