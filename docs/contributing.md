@@ -42,3 +42,10 @@ mkdocs serve
 `uv pip compile` command at the top of that file.
 
 `docs/schema` links to `schema/`, so the extension's JSON Schema is served from the site at a stable URL.
+
+## Releasing
+
+A release is a GitHub Release whose tag is the version with a `v` (`v0.1.0`; `v0.1.0-rc.1` for a pre-release, which
+npm gets under the `next` dist-tag). Before creating it, rename `## [Unreleased]` in `CHANGELOG.md` to the version and
+date. The Release workflow checks the tag and the changelog, runs the tests, rehearses the publish, then publishes to
+npm with trusted publishing (no token; provenance is attached).

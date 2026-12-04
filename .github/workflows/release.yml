@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  release:
+    types: [created]
+
+permissions:
+  contents: read
+
+# A release is a GitHub Release whose tag is the version with a v: v0.1.0 (v0.1.0-rc.1 for a
+# pre-release). npm gets the same version without the v. Nothing publishes unless verify passes.
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      # The tag goes through env, never into run:, so a tag with shell metacharacters runs nothing.
+      - name: Check the tag is a version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::release tag '$RELEASE_TAG' must be a version such as v0.1.0 (v, then the version)"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the changelog has the release
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! grep -q "^## \[${RELEASE_TAG#v}\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [${RELEASE_TAG#v}]' section: rename [Unreleased] to it first"
+            exit 1
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 'lts/*'
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      # A pre-release goes out under the dist-tag "next", so `npm install` keeps giving the latest release.
+      - name: Rehearse the publish
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          npm version "$version" --no-git-tag-version --allow-same-version
+          npm publish --access public --dry-run --tag "$([[ "$version" == *-* ]] && echo next || echo latest)"
+
+  npm:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm trusted publishing (OIDC): no token; provenance is generated automatically
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 'lts/*'
+          registry-url: https://registry.npmjs.org
+          # no restored cache in a publishing job
+          package-manager-cache: false
+      - name: Check npm supports trusted publishing
+        run: |
+          v="$(npm --version)"
+          if ! printf '11.5.1\n%s\n' "$v" | sort -V -C; then
+            echo "::error::npm $v is too old for trusted publishing (needs 11.5.1 or later)"
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - name: Publish
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          npm version "$version" --no-git-tag-version --allow-same-version
+          npm publish --access public --tag "$([[ "$version" == *-* ]] && echo next || echo latest)"

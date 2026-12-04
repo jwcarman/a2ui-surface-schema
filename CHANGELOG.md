@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
+
+## [Unreleased]
+
+### Added
+
+- **`surfaceSchema(catalog, components, options)`** derives JSON Schema 2020-12 for an A2UI v1.0 surface's data
+  model: `populate` (every bound path), `submit` (the paths inputs edit) and `events` (each event's context), with
+  `unresolved` listing the paths nothing types.
+- **The `valueSchema` catalog extension**: named value types and per-component `binds` annotations (a fixed type, a
+  type picked by another prop, records with named fields, records in a container), with its JSON Schema published at
+  https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json.
+- **Sidecars**: the same annotations kept beside a catalog you don't own, keyed by `catalogId`.
+- **Inference** from A2UI's common types when a catalog has no annotations, plus function return types and the
+  standard checks as constraints.
+- **Unexpected input fails loudly**: a `SurfaceSchemaError` listing every problem by code, or
+  `{ problems: "collect" }` to decide for yourself.
