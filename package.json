@@ -1,0 +1,50 @@
+{
+  "name": "@jwcarman/a2ui-surface-schema",
+  "version": "0.1.0",
+  "description": "Derive a JSON Schema for an A2UI surface's data model from its catalog.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jwcarman/a2ui-surface-schema.git"
+  },
+  "homepage": "https://github.com/jwcarman/a2ui-surface-schema#readme",
+  "bugs": "https://github.com/jwcarman/a2ui-surface-schema/issues",
+  "keywords": [
+    "a2ui",
+    "json-schema",
+    "catalog",
+    "surface",
+    "validation"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema/value-schema.schema.json": "./schema/value-schema.schema.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "ajv": "^8.20.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

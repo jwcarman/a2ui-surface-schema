@@ -1,0 +1,199 @@
+// The data model's shape as the walk builds it: objects, arrays and leaves, each remembering how components use it.
+// Every use of a path is merged into one node; the node tree is then written out as JSON Schema twice, once for what
+// populates the surface and once for what a submit sends.
+import type { JsonSchema, Problem } from "./types.js";
+
+interface Use {
+  /** A component shows it (it must be supplied, unless something also writes it). */
+  reads: boolean;
+  /** The user edits it (the renderer creates it, so it needn't be supplied). */
+  writes: boolean;
+  /** A check or an annotation says it must be present. */
+  required: boolean;
+  /** A record field the record may lack. */
+  optional: boolean;
+  /** Where the uses came from, for problems. */
+  sources: string[];
+}
+
+export type Leaf = Use & {
+  kind: "leaf";
+  schema: JsonSchema;
+  nullable: boolean;
+  constraints: JsonSchema;
+};
+export type ObjectNode = Use & { kind: "object"; props: Map<string, Node> };
+export type ArrayNode = Use & { kind: "array"; items: Node };
+export type Node = Leaf | ObjectNode | ArrayNode;
+
+const noUse = (source: string): Use => ({
+  reads: false,
+  writes: false,
+  required: false,
+  optional: false,
+  sources: [source],
+});
+
+export function leaf(schema: JsonSchema, use: Partial<Use> & { source: string }, nullable = false): Leaf {
+  const { source, ...rest } = use;
+  return { ...noUse(source), ...rest, kind: "leaf", schema, nullable, constraints: {} };
+}
+
+export function objectNode(source: string, use: Partial<Use> = {}): ObjectNode {
+  return { ...noUse(source), ...use, kind: "object", props: new Map() };
+}
+
+export function arrayNode(items: Node, source: string, use: Partial<Use> = {}): ArrayNode {
+  return { ...noUse(source), ...use, kind: "array", items };
+}
+
+/** A leaf whose type nothing pins down: a DynamicValue, an event's context, a check's constraints alone. */
+const isAny = (node: Node): boolean => node.kind === "leaf" && Object.keys(node.schema).length === 0;
+
+function mergeUse(a: Use, b: Use): Use {
+  return {
+    reads: a.reads || b.reads,
+    writes: a.writes || b.writes,
+    required: a.required || b.required,
+    optional: a.optional && b.optional,
+    sources: [...new Set([...a.sources, ...b.sources])],
+  };
+}
+
+const LOWER_BOUNDS = new Set(["minimum", "exclusiveMinimum", "minLength", "minItems"]);
+const UPPER_BOUNDS = new Set(["maximum", "exclusiveMaximum", "maxLength", "maxItems"]);
+
+/** Both uses' constraints hold: a bound keeps the tighter value; any other keyword that differs keeps both (`allOf`). */
+function mergeConstraints(a: JsonSchema, b: JsonSchema): JsonSchema {
+  const merged: JsonSchema = { ...a };
+  const extra: JsonSchema[] = [];
+  for (const [keyword, value] of Object.entries(b)) {
+    const earlier = merged[keyword];
+    if (earlier === undefined) merged[keyword] = value;
+    else if (LOWER_BOUNDS.has(keyword)) merged[keyword] = Math.max(Number(earlier), Number(value));
+    else if (UPPER_BOUNDS.has(keyword)) merged[keyword] = Math.min(Number(earlier), Number(value));
+    else if (JSON.stringify(earlier) !== JSON.stringify(value)) extra.push({ [keyword]: value });
+  }
+  if (extra.length > 0) merged.allOf = [...((merged.allOf as JsonSchema[] | undefined) ?? []), ...extra];
+  return merged;
+}
+
+/** One node holding both uses; a conflict is reported and the earlier use kept. */
+export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
+  const use = mergeUse(a, b);
+  if (a.kind === "leaf" && b.kind === "leaf" && (isAny(a) || isAny(b) || sameSchema(a, b))) {
+    // A use that pins nothing down takes the other's type and nullability; constraints from both hold.
+    const typed = isAny(a) ? b : a;
+    return {
+      ...use,
+      kind: "leaf",
+      schema: typed.schema,
+      nullable: isAny(a) ? b.nullable : isAny(b) ? a.nullable : a.nullable && b.nullable,
+      constraints: mergeConstraints(a.constraints, b.constraints),
+    };
+  }
+  if (isAny(b)) return { ...a, ...use };
+  if (isAny(a)) return { ...b, ...use };
+  if (a.kind === "object" && b.kind === "object") {
+    const props = new Map(a.props);
+    for (const [key, node] of b.props) {
+      const earlier = props.get(key);
+      props.set(key, earlier === undefined ? node : merge(`${at}/${key}`, earlier, node, problems));
+    }
+    return { ...use, kind: "object", props };
+  }
+  if (a.kind === "array" && b.kind === "array") {
+    return { ...use, kind: "array", items: merge(`${at}/*`, a.items, b.items, problems) };
+  }
+  problems.push({
+    path: at || "/",
+    message:
+      `${at || "/"} is used as ${describe(a)} (${a.sources.join(", ")}) and as ${describe(b)} ` +
+      `(${b.sources.join(", ")}); keeping the first.`,
+  });
+  return { ...a, ...use };
+}
+
+const sameSchema = (a: Leaf, b: Leaf): boolean => JSON.stringify(a.schema) === JSON.stringify(b.schema);
+
+function describe(node: Node): string {
+  if (node.kind !== "leaf") return `an ${node.kind}`;
+  return JSON.stringify(node.schema);
+}
+
+/** Puts a node at a path's keys (`*` for an array's items), merging with whatever is there. */
+export function insert(root: ObjectNode, keys: string[], node: Node, problems: Problem[]): ObjectNode {
+  const wrap = (index: number): Node => {
+    if (index === keys.length) return node;
+    const key = keys[index] as string;
+    const inner = wrap(index + 1);
+    if (key === "*") return arrayNode(inner, node.sources[0] ?? "");
+    const object = objectNode(node.sources[0] ?? "");
+    object.props.set(key, inner);
+    return object;
+  };
+  return merge("", root, wrap(0), problems) as ObjectNode;
+}
+
+// Writing it out.
+
+/** The leaf's schema, its constraints, and null where every use allows it. */
+function leafSchema(node: Leaf): JsonSchema {
+  const schema: JsonSchema = { ...node.schema, ...node.constraints };
+  if (!node.nullable) return schema;
+  if (typeof schema.type === "string") return { ...schema, type: [schema.type, "null"] };
+  if (Object.keys(schema).length === 0) return schema;
+  return { anyOf: [schema, { type: "null" }] };
+}
+
+/** It must be supplied to populate the surface: something shows it and nothing writes it, or it holds such a thing. */
+function needsData(node: Node): boolean {
+  if (node.reads && !node.writes) return true;
+  if (node.kind === "object") return [...node.props.values()].some(needsData);
+  if (node.kind === "array") return needsData(node.items);
+  return false;
+}
+
+/** The populate schema: every bound path; each key required that the surface needs supplied. */
+export function populateSchema(node: Node): JsonSchema {
+  if (node.kind === "leaf") return leafSchema(node);
+  if (node.kind === "array") return { type: "array", items: populateSchema(node.items) };
+  const properties: JsonSchema = {};
+  const required: string[] = [];
+  for (const [key, child] of node.props) {
+    properties[key] = populateSchema(child);
+    if (needsData(child) && !child.optional) required.push(key);
+  }
+  return { type: "object", properties, ...(required.length > 0 ? { required } : {}) };
+}
+
+const writes = (node: Node): boolean =>
+  node.writes ||
+  (node.kind === "object" && [...node.props.values()].some(writes)) ||
+  (node.kind === "array" && writes(node.items));
+
+const mustSend = (node: Node): boolean =>
+  (node.required && node.writes) ||
+  (node.kind === "object" && [...node.props.values()].some(mustSend)) ||
+  (node.kind === "array" && mustSend(node.items));
+
+/** The submit schema: only the paths the user edits; a key required where a check requires it. */
+export function submitSchema(node: Node): JsonSchema {
+  if (node.kind === "leaf") return leafSchema(node);
+  if (node.kind === "array") return { type: "array", items: submitSchema(node.items) };
+  const properties: JsonSchema = {};
+  const required: string[] = [];
+  for (const [key, child] of node.props) {
+    if (!writes(child)) continue;
+    properties[key] = submitSchema(child);
+    if (mustSend(child)) required.push(key);
+  }
+  return { type: "object", properties, ...(required.length > 0 ? { required } : {}) };
+}
+
+/** Leaves whose type nothing pins down. */
+export function unresolvedPaths(node: Node, at = ""): string[] {
+  if (node.kind === "leaf") return isAny(node) ? [at || "/"] : [];
+  if (node.kind === "array") return unresolvedPaths(node.items, `${at}/*`);
+  return [...node.props].flatMap(([key, child]) => unresolvedPaths(child, `${at}/${key}`));
+}

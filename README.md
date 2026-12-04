@@ -1,3 +1,133 @@
 # a2ui-surface-schema
 
-Derive a JSON Schema for an A2UI surface's data model from its catalog.
+Derive a JSON Schema for an [A2UI](https://a2ui.org) surface's data model from its catalog.
+
+An A2UI surface is composed at runtime: the agent picks components from a catalog and binds their props to paths in
+a data model (`{"@path": "/contact/name"}`). This library walks the surface and answers one question: what shape must
+the data model have? You get two JSON Schemas:
+
+- **populate**: every path the surface binds. A path a component shows is required; a path only an input edits is
+  optional, since the renderer creates it.
+- **submit**: only the paths the user edits, as they stand when the user acts. A path a `required` check names is
+  required.
+
+Use them to validate what flows through a surface on your server: the agent's `updateDataModel` payloads going in,
+and the data model or action context coming back. A2UI's own `@checks` check one field at a time on the client; this
+checks the whole model where trust matters. A surface you keep (a saved composite) can also publish its populate
+schema as a tool's input schema, so a filling agent needs only the schema, not the catalog.
+
+```ts
+import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
+
+const { populate, submit, unresolved, problems } = surfaceSchema(catalog, surface.components);
+```
+
+`catalog` is an A2UI v1.0 catalog document, `surface.components` the components of an `updateComponents` message.
+The schemas are plain JSON Schema 2020-12, so any validator works ([Ajv](https://ajv.js.org) in JavaScript,
+networknt or everit on the JVM). `unresolved` lists the paths whose type nothing pins down, and `problems` reports
+conflicts (one path used as a string and a boolean) and unknown components; neither stops the schemas being made.
+
+## Where types come from
+
+Each bound path is typed by the strongest source that says anything about it:
+
+1. **The catalog's own annotations**: `metadata.extensions.valueSchema` on a component (below).
+2. **A sidecar**: the same annotations kept in a separate file, keyed by `catalogId`, for a catalog you don't own.
+   Pass it as `surfaceSchema(catalog, components, { sidecar })`.
+3. **Inference** from the A2UI common type the prop is declared with:
+
+   | Prop schema | Path holds |
+   | --- | --- |
+   | `DynamicString` | string |
+   | `DynamicNumber` | number |
+   | `DynamicBoolean` | boolean |
+   | `DynamicStringList` | array of strings |
+   | `DynamicValue` | anything (`{}`) |
+   | `ChildList` template `{componentId, path}` | an array; the template's relative paths type its items |
+
+   An input's `value` (a component that takes `@checks`) is taken as edited by the user; everything else as shown.
+
+4. **Anything else** stays `{}` and is listed in `unresolved`.
+
+Wherever the type comes from, function calls are typed by their catalog definitions (the path passed to
+`formatCurrency`'s `value` is a number), an event's context requires the paths it reads, and the standard checks add
+constraints:
+
+| Check | JSON Schema |
+| --- | --- |
+| `required` | the key is required in `submit` |
+| `email` | `format: "email"` |
+| `length` | `minLength`, `maxLength` |
+| `numeric` | `minimum`, `maximum` |
+| `regex` | `pattern` |
+
+So annotations aren't needed for the walk to work. They tighten it: a date instead of a string, money instead of
+anything, the fields of a table's rows, and which paths an input edits.
+
+## The `valueSchema` extension
+
+The extension's own schema is [`schema/value-schema.schema.json`](schema/value-schema.schema.json).
+
+**Value types**, once per catalog. Each is a JSON Schema fragment. The defaults are `text`, `id`, `email`, `url`,
+`date`, `time`, `dateTime`, `number`, `integer`, `boolean`, `textList` and `any`; a catalog adds its own and may
+override them. Money isn't a default, because catalogs disagree on its shape.
+
+```json
+"metadata": { "extensions": { "valueSchema": {
+  "version": "1",
+  "types": {
+    "money": { "title": "Money", "type": "object", "required": ["minorUnits", "currency"],
+               "properties": { "minorUnits": { "type": "integer" }, "currency": { "type": "string" } } },
+    "page": { "type": "object", "required": ["data", "pagination"],
+              "properties": { "data": { "type": "array", "items": { "$record": true } },
+                              "pagination": { "type": "object" } } }
+  }
+} } }
+```
+
+**Annotations**, per component, under its `metadata.extensions.valueSchema.binds`, one per bindable prop. There are
+four patterns.
+
+A fixed type, with the user editing it and constraints taken from the component's props:
+
+```json
+"binds": { "value": { "type": "number", "nullable": true, "mode": "readWrite",
+                      "constraints": { "minimum": { "@prop": "/min" }, "maximum": { "@prop": "/max" } } } }
+```
+
+A type picked by a sibling literal prop (a Stat's `format`):
+
+```json
+"binds": { "value": { "select": "/format", "cases": { "money": "money" }, "default": "number" } }
+```
+
+The fields of a generic component's records (a table's columns name them). `*` takes each array item, and a
+`select` pointer's `*`s take the same items as its `name`'s. `container` says how the records are held: `one`, `array`,
+or a value type whose schema marks the record with `{"$record": true}`.
+
+```json
+"binds": { "rows": { "container": "page", "fields": [
+  { "name": "/columns/*/field", "select": "/columns/*/format",
+    "cases": { "money": "money", "date": "date" }, "default": "text", "nullable": true },
+  { "name": "/actions/*/when", "type": "boolean" },
+  { "name": "/actions/*/context/*" }
+] } }
+```
+
+A field with no type (the last rule) must be present, typed by any other use of it.
+
+When two uses of a path meet, they must agree on the type; a leaf is nullable only if every use allows null; bounds
+keep the tighter value; and an untyped use (`{}`) takes the other's type.
+
+## Status
+
+0.1.0, a first cut. Not yet done:
+
+- parity with roux's `surfaceTypes` test suite, the first catalog to adopt the extension;
+- a validation helper wrapping a validator around the two schemas;
+- relative paths outside a template, and the `IndexSystemFunction`.
+
+## License
+
+Apache-2.0. The test fixture `test/fixtures/basic-catalog.json` is the A2UI v1.0 basic catalog as published by
+`@a2ui/web_core` 0.17.0, also Apache-2.0.

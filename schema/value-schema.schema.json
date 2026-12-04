@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jwcarman/a2ui-surface-schema/schema/value-schema.schema.json",
+  "title": "valueSchema: A2UI catalog extension",
+  "description": "What a catalog's bindable props hold, so a surface's data model can be derived as JSON Schema. It lives at metadata.extensions.valueSchema: the catalog's (a CatalogExtension), each component's (a ComponentExtension), or a sidecar file kept beside a catalog you don't own (a Sidecar).",
+  "$defs": {
+    "TypeRef": {
+      "description": "A value type: its name (a default such as text or date, or one the catalog declares), { \"array\": TypeRef }, or an inline JSON Schema.",
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "properties": { "array": { "$ref": "#/$defs/TypeRef" } },
+          "required": ["array"],
+          "additionalProperties": false
+        },
+        { "type": "object", "not": { "required": ["array"] } }
+      ]
+    },
+    "Pointer": {
+      "description": "A JSON Pointer into the component, with * for each item of an array: /columns/*/field.",
+      "type": "string"
+    },
+    "Cases": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/TypeRef" }
+    },
+    "FieldRule": {
+      "description": "One field of the records a generic component shows: the literal prop that names it, and its type.",
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "#/$defs/Pointer" },
+        "type": { "$ref": "#/$defs/TypeRef" },
+        "select": {
+          "$ref": "#/$defs/Pointer",
+          "description": "The literal that picks the type; its * take the same items as name's."
+        },
+        "cases": { "$ref": "#/$defs/Cases" },
+        "default": { "$ref": "#/$defs/TypeRef" },
+        "nullable": { "type": "boolean", "default": false },
+        "optional": { "type": "boolean", "default": false, "description": "The record may lack the field." }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "BindAnnotation": {
+      "description": "What the path a prop is bound to holds.",
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/$defs/TypeRef" },
+        "select": { "$ref": "#/$defs/Pointer", "description": "The component's literal prop that picks the type." },
+        "cases": { "$ref": "#/$defs/Cases" },
+        "default": { "$ref": "#/$defs/TypeRef" },
+        "nullable": { "type": "boolean", "default": false },
+        "mode": {
+          "enum": ["read", "write", "readWrite"],
+          "default": "read",
+          "description": "read: the component shows it, so it must be supplied. write: the user edits it, so the renderer creates it."
+        },
+        "constraints": {
+          "type": "object",
+          "description": "JSON Schema keywords for the leaf; a value of { \"@prop\": Pointer } takes the component's literal prop.",
+          "additionalProperties": true
+        },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/FieldRule" } },
+        "container": {
+          "$ref": "#/$defs/TypeRef",
+          "description": "How the records are held: one (default), array, or a value type whose schema marks the record with { \"$record\": true }."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ComponentExtension": {
+      "type": "object",
+      "properties": {
+        "binds": { "type": "object", "additionalProperties": { "$ref": "#/$defs/BindAnnotation" } }
+      },
+      "additionalProperties": false
+    },
+    "CatalogExtension": {
+      "type": "object",
+      "properties": {
+        "version": { "const": "1" },
+        "types": {
+          "type": "object",
+          "description": "Named value types, each a JSON Schema fragment; they extend and override the defaults.",
+          "additionalProperties": { "type": "object" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Sidecar": {
+      "type": "object",
+      "properties": {
+        "catalogId": { "type": "string" },
+        "version": { "const": "1" },
+        "types": { "$ref": "#/$defs/CatalogExtension/properties/types" },
+        "components": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ComponentExtension" } }
+      },
+      "required": ["catalogId"],
+      "additionalProperties": false
+    }
+  }
+}
