@@ -10,7 +10,7 @@ export function pathKeys(path: string, scope: string): string[] {
 }
 
 /** A pointer's segments; a pointer may be written with or without its leading `/`. */
-const segments = (pointer: string): string[] => pointer.replace(/^\//, "").split("/").filter(Boolean);
+const segments = (pointer: string): string[] => pointer.split("/").filter(Boolean);
 
 export interface Match {
   value: unknown;
@@ -18,17 +18,15 @@ export interface Match {
   stars: number[];
 }
 
-/** A value's items with their indexes: an array's, or an object's values in order; none for a scalar. */
-function itemsOf(value: unknown): [unknown, number][] {
-  if (Array.isArray(value)) return value.map((item, index) => [item, index]);
-  if (typeof value === "object" && value !== null) return Object.values(value).map((item, index) => [item, index]);
-  return [];
-}
+const isContainer = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** A value's items: an array's, or an object's values in order; none for a scalar. */
+const itemsOf = (value: unknown): unknown[] => (isContainer(value) ? Object.values(value) : []);
 
 /** Where one segment takes a match: each item for `*`, the named member otherwise. */
 function step({ value, stars }: Match, segment: string): Match[] {
-  if (segment === "*") return itemsOf(value).map(([item, index]) => ({ value: item, stars: [...stars, index] }));
-  if (typeof value === "object" && value !== null && segment in value) {
+  if (segment === "*") return itemsOf(value).map((item, index) => ({ value: item, stars: [...stars, index] }));
+  if (isContainer(value) && Object.hasOwn(value, segment)) {
     return [{ value: (value as Record<string, unknown>)[segment], stars }];
   }
   return [];
@@ -46,13 +44,12 @@ export function valueAt(root: unknown, pointer: string, stars: number[]): unknow
   let value = root;
   let star = 0;
   for (const segment of segments(pointer)) {
-    if (typeof value !== "object" || value === null) return undefined;
+    if (!isContainer(value)) return undefined;
     if (segment === "*") {
-      const index = stars[star++];
-      const items = Array.isArray(value) ? value : Object.values(value);
-      value = index === undefined ? undefined : items[index];
+      value = itemsOf(value)[Number(stars[star])];
+      star += 1;
     } else {
-      value = (value as Record<string, unknown>)[segment];
+      value = Object.hasOwn(value, segment) ? (value as Record<string, unknown>)[segment] : undefined;
     }
   }
   return value;

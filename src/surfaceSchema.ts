@@ -12,7 +12,6 @@ import type {
   ComponentExtension,
   FieldRule,
   JsonSchema,
-  Mode,
   Options,
   Problem,
   SurfaceComponent,
@@ -57,7 +56,7 @@ const refName = (schema: JsonSchema): string | undefined =>
   typeof schema.$ref === "string" ? schema.$ref.split("/").pop() : undefined;
 
 /** One value of an event's context, as the walk found it; bindings are typed once every use is known. */
-type ContextValue = { kind: "path"; keys: string[] } | { kind: "schema"; schema: JsonSchema };
+type ContextValue = { keys: string[] } | { schema: JsonSchema };
 
 interface SentEvent {
   name: string;
@@ -94,13 +93,16 @@ const common = (name: string): JsonSchema => ({ $ref: `common_types.json#/$defs/
 
 /** ComponentCommon's props: every component takes them, whatever its own schema says. */
 const COMMON_PROPS: Record<string, JsonSchema> = {
+  // Stryker disable StringLiteral,ObjectLiteral: a literal prop's schema only has to hold a shaping keyword.
   "@catalogId": { type: "string" },
   "@metadata": { type: "object" },
   "@accessibility": {
     type: "object",
+    // Stryker restore StringLiteral,ObjectLiteral
     properties: {
       label: common("DynamicString"),
       description: common("DynamicString"),
+      // Stryker disable next-line StringLiteral: as above.
       live: { type: "string" },
       hidden: common("DynamicBoolean"),
     },
@@ -119,6 +121,7 @@ interface Scope {
 class Walk {
   readonly problems: Problem[] = [];
   readonly sent: SentEvent[] = [];
+  // Stryker disable next-line StringLiteral: the root's source never reaches a message (nothing conflicts with it).
   root: ObjectNode = objectNode("");
   readonly resolve: Resolve;
   readonly #catalog: CatalogDocument;
@@ -169,7 +172,7 @@ class Walk {
     }
     const scope: Scope = { base, component };
     const props = this.propsOf(schema);
-    const binds = this.bindsOf(component.component);
+    const binds = this.bindsOf(component.component, schema);
     const checkable = "@checks" in props;
     for (const [name, value] of Object.entries(component)) {
       if (name === "id" || name === "component") continue;
@@ -178,7 +181,7 @@ class Walk {
         this.annotated(scope, name, value, annotation);
         continue;
       }
-      const shape = props[name];
+      const shape = ownEntry(props, name);
       if (shape === undefined) {
         this.problems.push({
           code: "undeclaredProp",
@@ -188,15 +191,14 @@ class Walk {
         continue;
       }
       // Without an annotation, an input's `value` is the one prop the user edits.
-      const mode: Mode = checkable && name === "value" ? "readWrite" : "read";
-      this.walkValue(scope, value, shape, mode);
+      this.walkValue(scope, value, shape, checkable && name === "value");
     }
   }
 
   // Annotations.
 
-  bindsOf(name: string): Record<string, BindAnnotation> {
-    const own: ComponentExtension | undefined = ownEntry(this.#catalog.components, name)?.metadata?.extensions?.valueSchema;
+  bindsOf(name: string, schema: CatalogDocument["components"][string]): Record<string, BindAnnotation> {
+    const own: ComponentExtension | undefined = schema.metadata?.extensions?.valueSchema;
     const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
     return { ...side?.binds, ...own?.binds };
   }
@@ -222,14 +224,16 @@ class Walk {
     }
     const mode = annotation.mode ?? "read";
     const source = `${scope.component.id}.${name}`;
-    const use = { source, reads: mode !== "write", writes: mode !== "read" };
+    // A path the user edits is never needed to populate, so `write` and `readWrite` derive the same schemas.
+    const use = { source, reads: true, writes: mode !== "read" };
     let node: Node;
     if (annotation.fields !== undefined) {
       const record = this.record(scope.component, annotation.fields, use);
       node = this.contain(annotation.container ?? "one", record, source);
-      node.reads = use.reads;
+      node.reads = true;
       node.writes = use.writes;
     } else {
+      // Stryker disable next-line ArrayDeclaration: a bind's own pointers have no `*` to take an index.
       node = leaf(this.typeOf(annotation, scope.component, []), use, annotation.nullable ?? false);
       node.constraints = this.constraints(annotation.constraints ?? {}, scope.component);
     }
@@ -272,6 +276,7 @@ class Walk {
     }
     if (schema.type === "object" && isObject(schema.properties)) {
       const object = objectNode(source);
+      // Stryker disable next-line ArrayDeclaration: any non-key in the empty set is as good as none.
       const required = new Set(Array.isArray(schema.required) ? schema.required : []);
       for (const [key, property] of Object.entries(schema.properties)) {
         const child = this.fromSchema(property as JsonSchema, record, source);
@@ -282,13 +287,14 @@ class Walk {
       }
       return object;
     }
-    return leaf(schema, { source, reads: true });
+    return leaf(schema, { source });
   }
 
   constraints(spec: Record<string, unknown>, component: SurfaceComponent): JsonSchema {
     const out: JsonSchema = {};
     for (const [keyword, value] of Object.entries(spec)) {
       if (isObject(value) && typeof value["@prop"] === "string") {
+        // Stryker disable next-line ArrayDeclaration: a constraint's pointer has no `*` to take an index.
         const literal = valueAt(component, value["@prop"], []);
         if (literal !== undefined && !isBinding(literal) && !isCall(literal)) out[keyword] = literal;
       } else {
@@ -326,6 +332,7 @@ class Walk {
   /** A `#/...` reference within the catalog document, resolved. */
   local(schema: JsonSchema): JsonSchema | undefined {
     const ref = schema.$ref;
+    // Stryker disable next-line StringLiteral: another document's reference finds nothing in this one either way.
     if (typeof ref !== "string" || !ref.startsWith("#/")) return undefined;
     let value: unknown = this.#catalog;
     for (const key of ref.slice(2).split("/")) value = isObject(value) ? value[key] : undefined;
@@ -334,7 +341,7 @@ class Walk {
 
   shape(schema: JsonSchema): Shape {
     const name = refName(schema);
-    const dynamic = name === undefined ? undefined : ownEntry(DYNAMIC, name);
+    const dynamic = ownEntry(DYNAMIC, String(name));
     if (dynamic !== undefined) return { kind: "dynamic", schema: dynamic };
     if (name === "ChildList") return { kind: "childList" };
     if (name === "Child" || name === "ComponentId") return { kind: "child" };
@@ -351,10 +358,11 @@ class Walk {
     return { kind: "literal", schema };
   }
 
-  walkValue(scope: Scope, value: unknown, shape: Shape, mode: Mode): void {
+  /** A prop's value; `writes` when the user edits what it binds. */
+  walkValue(scope: Scope, value: unknown, shape: Shape, writes: boolean): void {
     switch (shape.kind) {
       case "dynamic":
-        this.dynamic(scope, value, shape.schema, mode);
+        this.dynamic(scope, value, shape.schema, writes);
         return;
       case "child":
         if (typeof value === "string") this.child(value, scope.base, scope.component.id);
@@ -369,15 +377,14 @@ class Walk {
         if (Array.isArray(value)) for (const rule of value) this.check(scope, rule);
         return;
       case "literal":
-        this.literal(scope, value, shape.schema, mode);
+        this.literal(scope, value, shape.schema, writes);
     }
   }
 
   /** A bindable prop's value: a binding holds the prop's type; a function call types its own arguments. */
-  dynamic(scope: Scope, value: unknown, schema: JsonSchema, mode: Mode): void {
+  dynamic(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
     if (isBinding(value)) {
-      const use = { source: scope.component.id, reads: mode !== "write", writes: mode !== "read" };
-      this.add(scope, value["@path"], leaf(schema, use));
+      this.add(scope, value["@path"], leaf(schema, { source: scope.component.id, reads: true, writes }));
     } else if (isCall(value)) {
       this.walkCall(scope, value);
     }
@@ -421,8 +428,8 @@ class Walk {
 
   /** An event's context reads paths; it needs them present, whatever type another use gives them. */
   action(scope: Scope, value: unknown): void {
-    if (!isObject(value)) return;
-    const event = value.event;
+    const action = value as Json | null | undefined;
+    const event = action?.event;
     if (isObject(event) && typeof event.name === "string") {
       const context: Record<string, ContextValue> = {};
       for (const [key, item] of Object.entries(isObject(event.context) ? event.context : {})) {
@@ -431,7 +438,7 @@ class Walk {
       }
       this.sent.push({ name: event.name, context });
     }
-    if (isCall(value.functionCall)) this.walkCall(scope, value.functionCall);
+    if (isCall(action?.functionCall)) this.walkCall(scope, action.functionCall);
   }
 
   /** One value of an event's context: a path it reads, a call's return, or a literal sent as it is. */
@@ -440,20 +447,20 @@ class Walk {
       const keys = this.keys(scope, item["@path"]);
       if (keys === undefined) return undefined;
       this.root = insert(this.root, keys, leaf({}, { source: scope.component.id, reads: true }), this.problems);
-      return { kind: "path", keys };
+      return { keys };
     }
     if (isCall(item)) {
       this.walkCall(scope, item);
-      return { kind: "schema", schema: this.returns(item["@call"]) };
+      return { schema: this.returns(item["@call"]) };
     }
-    return { kind: "schema", schema: { const: item } };
+    return { schema: { const: item } };
   }
 
   /** What a function returns, as its catalog definition declares it. */
   returns(name: string): JsonSchema {
     if (name === "@index") return { type: "integer", minimum: 0 };
     const declared = ownEntry(this.#catalog.functions, name)?.returnType;
-    return { ...(typeof declared === "string" ? ownEntry(RETURNS, declared) : undefined) };
+    return { ...ownEntry(RETURNS, String(declared)) };
   }
 
   /** Each event's context as JSON Schema: exactly its keys, each typed as the surface's data types it. */
@@ -480,26 +487,26 @@ class Walk {
   }
 
   contextValueSchema(value: ContextValue): JsonSchema {
-    if (value.kind === "schema") return value.schema;
-    const node = lookup(this.root, value.keys);
-    return node === undefined ? {} : populateSchema(node);
+    // Every path a context reads was put in the tree as the context was read.
+    return "schema" in value ? value.schema : populateSchema(lookup(this.root, value.keys) as Node);
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
-  literal(scope: Scope, value: unknown, schema: JsonSchema, mode: Mode): void {
-    if (Array.isArray(value) && isObject(schema.items)) {
-      const items = this.shape(schema.items);
-      for (const item of value) this.walkValue(scope, item, items, mode);
-    } else if (isObject(value) && isObject(schema.properties)) {
-      for (const [name, prop] of Object.entries(schema.properties)) {
-        if (name in value) this.walkValue(scope, value[name], this.shape(prop as JsonSchema), "read");
-      }
-    } else if (isBinding(value) || isCall(value)) {
+  literal(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
+    if (isBinding(value) || isCall(value)) {
       this.problems.push({
         code: "unexpectedBinding",
         component: scope.component.id,
         message: `${scope.component.id} binds a value the catalog says must be written literally.`,
       });
+    } else if (Array.isArray(value) && isObject(schema.items)) {
+      const items = this.shape(schema.items);
+      for (const item of value) this.walkValue(scope, item, items, writes);
+    } else if (isObject(value)) {
+      for (const [name, item] of Object.entries(value)) {
+        const prop = ownEntry(schema.properties as Record<string, JsonSchema> | undefined, name);
+        if (prop !== undefined) this.walkValue(scope, item, this.shape(prop), false);
+      }
     }
   }
 
@@ -513,7 +520,8 @@ class Walk {
           message: `${scope.component.id} calls @index outside a template.`,
         });
       }
-      for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, { kind: "dynamic", schema: { type: "number" } }, "read");
+      const number: Shape = { kind: "dynamic", schema: { type: "number" } };
+      for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, number, false);
       return;
     }
     const definition = ownEntry(this.#catalog.functions, call["@call"]);
@@ -527,8 +535,8 @@ class Walk {
     const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
     for (const [name, value] of Object.entries(call.args ?? {})) {
-      const prop = declared[name];
-      this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, "read");
+      const prop = ownEntry(declared, name);
+      this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, false);
     }
   }
 

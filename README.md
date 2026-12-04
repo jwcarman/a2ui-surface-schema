@@ -161,6 +161,12 @@ Unreleased. Not yet done:
 - roux's own row actions (a DataTable's `actions` send row fields, not A2UI `Action`s), so they get no event schema
   yet.
 
+## Development
+
+`npm test` runs the tests and `npm run test:coverage` measures coverage, as CI does. `npm run mutate` runs Stryker
+mutation testing locally (it isn't part of CI); it fails below a score of 100, and the few mutants that can't change
+any output are marked in the source with a `Stryker disable` comment that says why.
+
 ## License
 
 Apache-2.0. The test fixture `test/fixtures/basic-catalog.json` is the A2UI v1.0 basic catalog as published by

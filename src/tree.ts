@@ -142,12 +142,13 @@ function describe(node: Node): string {
 
 /** Puts a node at a path's keys (`*` for an array's items), merging with whatever is there. */
 export function insert(root: ObjectNode, keys: string[], node: Node, problems: Problem[]): ObjectNode {
+  const source = node.sources.join(", ");
   const wrap = (index: number): Node => {
     if (index === keys.length) return node;
     const key = keys[index] as string;
     const inner = wrap(index + 1);
-    if (key === "*") return arrayNode(inner, node.sources[0] ?? "");
-    const object = objectNode(node.sources[0] ?? "");
+    if (key === "*") return arrayNode(inner, source);
+    const object = objectNode(source);
     object.props.set(key, inner);
     return object;
   };
@@ -222,8 +223,8 @@ export function lookup(root: Node, keys: string[]): Node | undefined {
   let node: Node | undefined = root;
   for (const key of keys) {
     if (node === undefined) return undefined;
-    if (key === "*") node = node.kind === "array" ? node.items : undefined;
-    else node = node.kind === "object" ? node.props.get(key) : undefined;
+    // Only an array has items and only an object has props; a leaf has neither.
+    node = key === "*" ? (node as ArrayNode).items : (node as ObjectNode).props?.get(key);
   }
   return node;
 }
