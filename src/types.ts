@@ -10,12 +10,6 @@ export type TypeRef = string | { array: TypeRef } | JsonSchema;
 /** How a component uses a bound path: it shows it, the user edits it, or both. */
 export type Mode = "read" | "write" | "readWrite";
 
-/**
- * A JSON Schema keyword's value: a literal, or `{ "@prop": "<pointer>" }` to take it from one of the component's
- * literal props (a Slider's `max`).
- */
-export type ConstraintValue = unknown;
-
 /** One field of the records a generic component shows (a table column's `field`). */
 export interface FieldRule {
   /** Pointer into the component naming the field, `*` for each array item: `/columns/*\/field`. */
@@ -40,8 +34,11 @@ export interface BindAnnotation {
   default?: TypeRef;
   nullable?: boolean;
   mode?: Mode;
-  /** JSON Schema keywords added to the leaf (`minimum`, `maxLength`, ...). */
-  constraints?: Record<string, ConstraintValue>;
+  /**
+   * JSON Schema keywords added to the leaf (`minimum`, `maxLength`, ...). A value of `{ "@prop": "<pointer>" }`
+   * takes it from one of the component's literal props (a Slider's `max`).
+   */
+  constraints?: Record<string, unknown>;
   /** The path holds records with these fields; `container` says how they are held. */
   fields?: FieldRule[];
   /**

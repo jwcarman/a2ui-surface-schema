@@ -11,7 +11,7 @@ export const DEFAULT_VALUE_TYPES: Readonly<Record<string, JsonSchema>> = {
   url: { type: "string", format: "uri" },
   date: { type: "string", format: "date" },
   /** A time of day, `hh:mm` or `hh:mm:ss`, with no zone (JSON Schema's `time` format requires one). */
-  time: { type: "string", pattern: "^\\d{2}:\\d{2}(:\\d{2})?$" },
+  time: { type: "string", pattern: String.raw`^\d{2}:\d{2}(:\d{2})?$` },
   dateTime: { type: "string", format: "date-time" },
   number: { type: "number" },
   integer: { type: "integer" },

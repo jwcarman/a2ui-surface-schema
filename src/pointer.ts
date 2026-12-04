@@ -6,7 +6,7 @@ export function pathKeys(path: string, scope: string): string[] {
   return absolute
     .split("/")
     .filter((key) => key.length > 0)
-    .map((key) => key.replace(/~1/g, "/").replace(/~0/g, "~"));
+    .map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
 
 /** A pointer's segments; a pointer may be written with or without its leading `/`. */
@@ -18,25 +18,26 @@ export interface Match {
   stars: number[];
 }
 
+/** A value's items with their indexes: an array's, or an object's values in order; none for a scalar. */
+function itemsOf(value: unknown): [unknown, number][] {
+  if (Array.isArray(value)) return value.map((item, index) => [item, index]);
+  if (typeof value === "object" && value !== null) return Object.values(value).map((item, index) => [item, index]);
+  return [];
+}
+
+/** Where one segment takes a match: each item for `*`, the named member otherwise. */
+function step({ value, stars }: Match, segment: string): Match[] {
+  if (segment === "*") return itemsOf(value).map(([item, index]) => ({ value: item, stars: [...stars, index] }));
+  if (typeof value === "object" && value !== null && segment in value) {
+    return [{ value: (value as Record<string, unknown>)[segment], stars }];
+  }
+  return [];
+}
+
 /** Every value a pointer with `*`s reaches in a component. */
 export function matchAll(root: unknown, pointer: string): Match[] {
   let matches: Match[] = [{ value: root, stars: [] }];
-  for (const segment of segments(pointer)) {
-    const next: Match[] = [];
-    for (const { value, stars } of matches) {
-      if (segment === "*") {
-        const items = Array.isArray(value)
-          ? value.map((item, index): [unknown, number] => [item, index])
-          : typeof value === "object" && value !== null
-            ? Object.values(value).map((item, index): [unknown, number] => [item, index])
-            : [];
-        for (const [item, index] of items) next.push({ value: item, stars: [...stars, index] });
-      } else if (typeof value === "object" && value !== null && segment in value) {
-        next.push({ value: (value as Record<string, unknown>)[segment], stars });
-      }
-    }
-    matches = next;
-  }
+  for (const segment of segments(pointer)) matches = matches.flatMap((match) => step(match, segment));
   return matches;
 }
 

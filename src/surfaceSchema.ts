@@ -23,6 +23,10 @@ import { resolver, type Resolve } from "./valueTypes.js";
 
 type Json = Record<string, unknown>;
 
+/** A record's own entry: names come from the surface, so `constructor` must not find Object's. */
+const ownEntry = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
+  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
+
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isBinding = (value: unknown): value is { "@path": string } =>
@@ -59,6 +63,23 @@ interface SentEvent {
   name: string;
   context: Record<string, ContextValue>;
 }
+
+/** The JSON Schema keywords two bound arguments give, where each is a number. */
+function bounds(args: Json, min: string, max: string): JsonSchema {
+  const out: JsonSchema = {};
+  if (typeof args.min === "number") out[min] = args.min;
+  if (typeof args.max === "number") out[max] = args.max;
+  return out;
+}
+
+/** The standard checks, as the constraints each puts on the value it checks. */
+const CHECKS: Record<string, (args: Json) => JsonSchema> = {
+  required: () => ({}),
+  email: () => ({ format: "email" }),
+  regex: (args) => (typeof args.pattern === "string" ? { pattern: args.pattern } : {}),
+  length: (args) => bounds(args, "minLength", "maxLength"),
+  numeric: (args) => bounds(args, "minimum", "maximum"),
+};
 
 /** What a function's declared `returnType` gives a context value. */
 const RETURNS: Record<string, JsonSchema> = {
@@ -137,7 +158,7 @@ class Walk {
       return;
     }
     this.#visited.add(key);
-    const schema = this.#catalog.components[component.component];
+    const schema = ownEntry(this.#catalog.components, component.component);
     if (schema === undefined) {
       this.problems.push({
         code: "unknownComponent",
@@ -152,7 +173,7 @@ class Walk {
     const checkable = "@checks" in props;
     for (const [name, value] of Object.entries(component)) {
       if (name === "id" || name === "component") continue;
-      const annotation = binds[name];
+      const annotation = ownEntry(binds, name);
       if (annotation !== undefined) {
         this.annotated(scope, name, value, annotation);
         continue;
@@ -175,8 +196,8 @@ class Walk {
   // Annotations.
 
   bindsOf(name: string): Record<string, BindAnnotation> {
-    const own: ComponentExtension | undefined = this.#catalog.components[name]?.metadata?.extensions?.valueSchema;
-    const side: ComponentExtension | undefined = this.#sidecar?.components?.[name];
+    const own: ComponentExtension | undefined = ownEntry(this.#catalog.components, name)?.metadata?.extensions?.valueSchema;
+    const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
     return { ...side?.binds, ...own?.binds };
   }
 
@@ -308,7 +329,8 @@ class Walk {
 
   shape(schema: JsonSchema): Shape {
     const name = refName(schema);
-    if (name !== undefined && name in DYNAMIC) return { kind: "dynamic", schema: DYNAMIC[name] as JsonSchema };
+    const dynamic = name === undefined ? undefined : ownEntry(DYNAMIC, name);
+    if (dynamic !== undefined) return { kind: "dynamic", schema: dynamic };
     if (name === "ChildList") return { kind: "childList" };
     if (name === "Child" || name === "ComponentId") return { kind: "child" };
     if (name === "Action") return { kind: "action" };
@@ -327,22 +349,13 @@ class Walk {
   walkValue(scope: Scope, value: unknown, shape: Shape, mode: Mode): void {
     switch (shape.kind) {
       case "dynamic":
-        if (isBinding(value)) {
-          const source = `${scope.component.id}`;
-          this.add(scope, value["@path"], leaf(shape.schema, { source, reads: mode !== "write", writes: mode !== "read" }));
-        } else if (isCall(value)) {
-          this.walkCall(scope, value);
-        }
+        this.dynamic(scope, value, shape.schema, mode);
         return;
       case "child":
         if (typeof value === "string") this.child(value, scope.base, scope.component.id);
         return;
       case "childList":
-        if (Array.isArray(value)) {
-          for (const id of value) if (typeof id === "string") this.child(id, scope.base, scope.component.id);
-        } else if (isObject(value) && typeof value.path === "string" && typeof value.componentId === "string") {
-          this.template(scope, value.path, value.componentId);
-        }
+        this.childList(scope, value);
         return;
       case "action":
         this.action(scope, value);
@@ -352,6 +365,25 @@ class Walk {
         return;
       case "literal":
         this.literal(scope, value, shape.schema, mode);
+    }
+  }
+
+  /** A bindable prop's value: a binding holds the prop's type; a function call types its own arguments. */
+  dynamic(scope: Scope, value: unknown, schema: JsonSchema, mode: Mode): void {
+    if (isBinding(value)) {
+      const use = { source: scope.component.id, reads: mode !== "write", writes: mode !== "read" };
+      this.add(scope, value["@path"], leaf(schema, use));
+    } else if (isCall(value)) {
+      this.walkCall(scope, value);
+    }
+  }
+
+  /** Children listed by id, or a template repeated for each item of a list. */
+  childList(scope: Scope, value: unknown): void {
+    if (Array.isArray(value)) {
+      for (const id of value) if (typeof id === "string") this.child(id, scope.base, scope.component.id);
+    } else if (isObject(value) && typeof value.path === "string" && typeof value.componentId === "string") {
+      this.template(scope, value.path, value.componentId);
     }
   }
 
@@ -389,52 +421,63 @@ class Walk {
     if (isObject(event) && typeof event.name === "string") {
       const context: Record<string, ContextValue> = {};
       for (const [key, item] of Object.entries(isObject(event.context) ? event.context : {})) {
-        if (isBinding(item)) {
-          const keys = this.keys(scope, item["@path"]);
-          if (keys === undefined) continue;
-          this.root = insert(this.root, keys, leaf({}, { source: scope.component.id, reads: true }), this.problems);
-          context[key] = { kind: "path", keys };
-        } else if (isCall(item)) {
-          this.walkCall(scope, item);
-          context[key] = { kind: "schema", schema: this.returns(item["@call"]) };
-        } else {
-          context[key] = { kind: "schema", schema: { const: item } };
-        }
+        const found = this.contextValue(scope, item);
+        if (found !== undefined) context[key] = found;
       }
       this.sent.push({ name: event.name, context });
     }
     if (isCall(value.functionCall)) this.walkCall(scope, value.functionCall);
   }
 
+  /** One value of an event's context: a path it reads, a call's return, or a literal sent as it is. */
+  contextValue(scope: Scope, item: unknown): ContextValue | undefined {
+    if (isBinding(item)) {
+      const keys = this.keys(scope, item["@path"]);
+      if (keys === undefined) return undefined;
+      this.root = insert(this.root, keys, leaf({}, { source: scope.component.id, reads: true }), this.problems);
+      return { kind: "path", keys };
+    }
+    if (isCall(item)) {
+      this.walkCall(scope, item);
+      return { kind: "schema", schema: this.returns(item["@call"]) };
+    }
+    return { kind: "schema", schema: { const: item } };
+  }
+
   /** What a function returns, as its catalog definition declares it. */
   returns(name: string): JsonSchema {
     if (name === "@index") return { type: "integer", minimum: 0 };
-    const declared = this.#catalog.functions?.[name]?.returnType;
-    return typeof declared === "string" ? { ...RETURNS[declared] } : {};
+    const declared = ownEntry(this.#catalog.functions, name)?.returnType;
+    return { ...(typeof declared === "string" ? ownEntry(RETURNS, declared) : undefined) };
   }
 
   /** Each event's context as JSON Schema: exactly its keys, each typed as the surface's data types it. */
   events(): Record<string, JsonSchema> {
-    const byName: Record<string, JsonSchema[]> = {};
+    const byName = new Map<string, JsonSchema[]>();
     for (const { name, context } of this.sent) {
-      const properties: JsonSchema = {};
-      for (const [key, value] of Object.entries(context)) {
-        const node = value.kind === "path" ? lookup(this.root, value.keys) : undefined;
-        properties[key] = value.kind === "schema" ? value.schema : node === undefined ? {} : populateSchema(node);
-      }
-      const keys = Object.keys(properties);
-      const schema: JsonSchema = {
-        type: "object",
-        properties,
-        ...(keys.length > 0 ? { required: keys } : {}),
-        additionalProperties: false,
-      };
-      const seen = (byName[name] ??= []);
+      const schema = this.contextSchema(context);
+      const seen = byName.get(name) ?? [];
       if (!seen.some((other) => JSON.stringify(other) === JSON.stringify(schema))) seen.push(schema);
+      byName.set(name, seen);
     }
-    return Object.fromEntries(
-      Object.entries(byName).map(([name, schemas]) => [name, schemas.length === 1 ? (schemas[0] as JsonSchema) : { anyOf: schemas }]),
-    );
+    const events: Record<string, JsonSchema> = {};
+    for (const [name, schemas] of byName) {
+      events[name] = schemas.length === 1 ? (schemas[0] as JsonSchema) : { anyOf: schemas };
+    }
+    return events;
+  }
+
+  contextSchema(context: Record<string, ContextValue>): JsonSchema {
+    const properties: JsonSchema = {};
+    for (const [key, value] of Object.entries(context)) properties[key] = this.contextValueSchema(value);
+    const keys = Object.keys(properties);
+    return { type: "object", properties, ...(keys.length > 0 ? { required: keys } : {}), additionalProperties: false };
+  }
+
+  contextValueSchema(value: ContextValue): JsonSchema {
+    if (value.kind === "schema") return value.schema;
+    const node = lookup(this.root, value.keys);
+    return node === undefined ? {} : populateSchema(node);
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
@@ -468,7 +511,7 @@ class Walk {
       for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, { kind: "dynamic", schema: { type: "number" } }, "read");
       return;
     }
-    const definition = this.#catalog.functions?.[call["@call"]];
+    const definition = ownEntry(this.#catalog.functions, call["@call"]);
     if (definition === undefined) {
       this.problems.push({
         code: "unknownFunction",
@@ -499,44 +542,17 @@ class Walk {
 
   /** The standard checks, as JSON Schema; `and` applies each of its parts, `or` and `not` add nothing. */
   constrain(scope: Scope, call: { "@call": string; args?: Json }): void {
+    const name = call["@call"];
     const args = call.args ?? {};
-    if (call["@call"] === "and" && Array.isArray(args.values)) {
+    if (name === "and" && Array.isArray(args.values)) {
       for (const part of args.values) if (isCall(part)) this.constrain(scope, part);
       return;
     }
+    const check = ownEntry(CHECKS, name);
     const target = args.value;
-    if (!isBinding(target)) return;
-    const source = scope.component.id;
-    let constraints: JsonSchema;
-    let required = false;
-    switch (call["@call"]) {
-      case "required":
-        required = true;
-        constraints = {};
-        break;
-      case "email":
-        constraints = { format: "email" };
-        break;
-      case "regex":
-        constraints = typeof args.pattern === "string" ? { pattern: args.pattern } : {};
-        break;
-      case "length":
-        constraints = {
-          ...(typeof args.min === "number" ? { minLength: args.min } : {}),
-          ...(typeof args.max === "number" ? { maxLength: args.max } : {}),
-        };
-        break;
-      case "numeric":
-        constraints = {
-          ...(typeof args.min === "number" ? { minimum: args.min } : {}),
-          ...(typeof args.max === "number" ? { maximum: args.max } : {}),
-        };
-        break;
-      default:
-        return;
-    }
-    const node = leaf({}, { source, required });
-    node.constraints = constraints;
+    if (check === undefined || !isBinding(target)) return;
+    const node = leaf({}, { source: scope.component.id, required: name === "required" });
+    node.constraints = check(args);
     this.add(scope, target["@path"], node);
   }
 

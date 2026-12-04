@@ -294,6 +294,16 @@ describe("unexpected input", () => {
     expect(events.pick?.properties).toEqual({ at: { type: "integer", minimum: 0 } });
   });
 
+  it("finds nothing in Object's own names", () => {
+    expect(
+      codes([
+        { id: "root", component: "Column", children: ["a", "b"] },
+        { id: "a", component: "constructor" },
+        { id: "b", component: "Text", text: { "@call": "toString", args: {} } },
+      ]),
+    ).toEqual(["unknownComponent", "unknownFunction"]);
+  });
+
   it("reports a function the catalog doesn't define", () => {
     expect(codes([{ id: "root", component: "Text", text: { "@call": "shout", args: { value: "hi" } } }])).toEqual([
       "unknownFunction",

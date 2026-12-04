@@ -78,33 +78,51 @@ function mergeConstraints(a: JsonSchema, b: JsonSchema): JsonSchema {
   return merged;
 }
 
-/** One node holding both uses; a conflict is reported and the earlier use kept. */
-export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
-  const use = mergeUse(a, b);
-  if (a.kind === "leaf" && b.kind === "leaf" && (isAny(a) || isAny(b) || sameSchema(a, b))) {
-    // A use that pins nothing down takes the other's type and nullability; constraints from both hold.
-    const typed = isAny(a) ? b : a;
-    return {
-      ...use,
-      kind: "leaf",
-      schema: typed.schema,
-      nullable: isAny(a) ? b.nullable : isAny(b) ? a.nullable : a.nullable && b.nullable,
-      constraints: mergeConstraints(a.constraints, b.constraints),
-    };
+/** A leaf whose uses null allows: a use that pins nothing down defers to the other; otherwise both must allow it. */
+function nullableOf(a: Leaf, b: Leaf): boolean {
+  if (isAny(a)) return b.nullable;
+  if (isAny(b)) return a.nullable;
+  return a.nullable && b.nullable;
+}
+
+/** Two leaves as one, when their types agree (or one pins nothing down); constraints from both hold. */
+function mergeLeaves(a: Leaf, b: Leaf, use: Use): Leaf | undefined {
+  if (!isAny(a) && !isAny(b) && !sameSchema(a, b)) return undefined;
+  return {
+    ...use,
+    kind: "leaf",
+    schema: isAny(a) ? b.schema : a.schema,
+    nullable: nullableOf(a, b),
+    constraints: mergeConstraints(a.constraints, b.constraints),
+  };
+}
+
+function mergeObjects(at: string, a: ObjectNode, b: ObjectNode, use: Use, problems: Problem[]): ObjectNode {
+  const props = new Map(a.props);
+  for (const [key, node] of b.props) {
+    const earlier = props.get(key);
+    props.set(key, earlier === undefined ? node : merge(`${at}/${key}`, earlier, node, problems));
   }
+  return { ...use, kind: "object", props };
+}
+
+/** The same node, structure kept, when it meets a use of the other kind: undefined if neither pins nothing down. */
+function mergeStructure(at: string, a: Node, b: Node, use: Use, problems: Problem[]): Node | undefined {
   if (isAny(b)) return { ...a, ...use };
   if (isAny(a)) return { ...b, ...use };
-  if (a.kind === "object" && b.kind === "object") {
-    const props = new Map(a.props);
-    for (const [key, node] of b.props) {
-      const earlier = props.get(key);
-      props.set(key, earlier === undefined ? node : merge(`${at}/${key}`, earlier, node, problems));
-    }
-    return { ...use, kind: "object", props };
-  }
+  if (a.kind === "object" && b.kind === "object") return mergeObjects(at, a, b, use, problems);
   if (a.kind === "array" && b.kind === "array") {
     return { ...use, kind: "array", items: merge(`${at}/*`, a.items, b.items, problems) };
   }
+  return undefined;
+}
+
+/** One node holding both uses; a conflict is reported and the earlier use kept. */
+export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
+  const use = mergeUse(a, b);
+  const merged =
+    a.kind === "leaf" && b.kind === "leaf" ? mergeLeaves(a, b, use) : mergeStructure(at, a, b, use, problems);
+  if (merged !== undefined) return merged;
   problems.push({
     code: "conflictingTypes",
     path: at || "/",
