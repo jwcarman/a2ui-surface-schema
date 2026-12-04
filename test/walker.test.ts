@@ -255,6 +255,45 @@ describe("checks", () => {
     expect(result.submit.required).toBeUndefined();
   });
 
+  it("read an optional field's checks, or(not(required(x)), check(x)), as the check", () => {
+    const v = { "@path": "/v" };
+    const empty = (value: unknown) => ({ "@call": "not", args: { value: { "@call": "required", args: { value } } } });
+    const min = (value: unknown, n: number) => ({ "@call": "length", args: { value, min: n } });
+    const or = (...values: unknown[]) => ({ condition: { "@call": "or", args: { values } } });
+    const result = run([
+      { id: "i", component: "Input", value: v, "@checks": [or(empty(v), min(v, 2))] },
+      { id: "j", component: "Input", value: { "@path": "/w" }, "@checks": [or(empty({ "@path": "/other" }), min({ "@path": "/w" }, 3))] },
+      { id: "k", component: "Input", value: { "@path": "/x" }, "@checks": [or(min({ "@path": "/x" }, 4), empty({ "@path": "/x" }))] },
+      { id: "l", component: "Input", value: { "@path": "/y" }, "@checks": [or(empty({ "@path": "/y" }), min({ "@path": "/y" }, 5), true)] },
+      {
+        id: "m",
+        component: "Input",
+        value: { "@path": "/z" },
+        "@checks": [
+          or({ "@call": "not", args: { value: min({ "@path": "/z" }, 1) } }, min({ "@path": "/z" }, 6)),
+          or({ "@call": "not", args: { value: true } }, min({ "@path": "/z" }, 7)),
+          or({ "@call": "not" }, min({ "@path": "/z" }, 8)),
+          or(true, min({ "@path": "/z" }, 9)),
+          or(empty({ "@path": "/z" }), true),
+          or(empty("literal"), min("literal", 10)),
+          or({ "@call": "and", args: { value: { "@call": "required", args: { value: { "@path": "/z" } } } } }, min({ "@path": "/z" }, 11)),
+          or({ "@call": "not", args: { value: { "@call": "required" } } }, min({ "@path": "/z" }, 12)),
+          or(empty({ "@path": "/z" }), { "@call": "email" }),
+          { condition: { "@call": "or", args: { values: "nope" } } },
+        ],
+      },
+    ]);
+    expect(result.problems).toEqual([]);
+    expect(result.submit.properties).toEqual({
+      v: { type: "string", minLength: 2 },
+      w: { type: "string" },
+      x: { type: "string" },
+      y: { type: "string" },
+      z: { type: "string" },
+    });
+    expect(result.submit.required).toBeUndefined();
+  });
+
   it("walk a check's other arguments and bind its condition as a boolean", () => {
     const result = run([
       {

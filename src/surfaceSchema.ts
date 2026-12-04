@@ -585,12 +585,21 @@ class Walk {
     }
   }
 
-  /** The standard checks, as JSON Schema; `and` applies each of its parts, `or` and `not` add nothing. */
+  /**
+   * The standard checks, as JSON Schema; `and` applies each of its parts. `or` and `not` add nothing, except the
+   * optional-field idiom `or(not(required(x)), check(x))`, "empty, or valid": that is the check, since a JSON Schema
+   * constraint on a property also applies only when the property is there.
+   */
   constrain(scope: Scope, call: { "@call": string; args?: Json }): void {
     const name = call["@call"];
     const args = call.args ?? {};
     if (name === "and" && Array.isArray(args.values)) {
       for (const part of args.values) if (isCall(part)) this.constrain(scope, part);
+      return;
+    }
+    if (name === "or") {
+      const check = emptyOr(args.values);
+      if (check !== undefined) this.constrain(scope, check);
       return;
     }
     const check = ownEntry(CHECKS, name);
@@ -626,6 +635,19 @@ class Walk {
     return keys;
   }
 }
+
+/** The check in `[not(required(x)), check(x)]`, when both name the same path; otherwise undefined. */
+function emptyOr(values: unknown): { "@call": string; args?: Json } | undefined {
+  if (!Array.isArray(values) || values.length !== 2) return undefined;
+  const [empty, check] = values;
+  const required = isCall(empty) && empty["@call"] === "not" ? empty.args?.value : undefined;
+  const target = isCall(required) && required["@call"] === "required" ? boundPath(required.args?.value) : undefined;
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent; a check on no binding constrains nothing.
+  if (target === undefined || !isCall(check)) return undefined;
+  return boundPath(check.args?.value) === target ? check : undefined;
+}
+
+const boundPath = (value: unknown): string | undefined => (isBinding(value) ? value["@path"] : undefined);
 
 /**
  * The JSON Schema of a surface's data model: what populates it (every path it binds) and what a submit sends (the
