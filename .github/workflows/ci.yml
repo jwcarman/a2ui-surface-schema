@@ -8,13 +8,26 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job request a GitHub OIDC token for secretless SonarCloud analysis
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, so SonarCloud can attribute new code
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm run build
+      # Fork PRs get no id-token permission, so they skip SonarCloud instead of failing the build.
+      - name: SonarCloud auth
+        id: auth
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: SonarSource/sonarqube-auth-action@v1.2
+      - name: SonarCloud scan
+        if: steps.auth.outcome == 'success'
+        uses: SonarSource/sonarqube-scan-action@v8.5.1

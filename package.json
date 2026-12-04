@@ -39,10 +39,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.20.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
