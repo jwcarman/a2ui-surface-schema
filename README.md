@@ -1,5 +1,13 @@
 # a2ui-surface-schema
 
+[![CI](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
+[![Mutation score: 100%](https://img.shields.io/badge/mutation%20score-100%25-brightgreen?logo=stryker)](#development)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![A2UI v1.0](https://img.shields.io/badge/A2UI-v1.0-6f42c1)](https://a2ui.org)
+
 Derive a JSON Schema for an [A2UI](https://a2ui.org) surface's data model from its catalog.
 
 An A2UI surface is composed at runtime: the agent picks components from a catalog and binds their props to paths in
