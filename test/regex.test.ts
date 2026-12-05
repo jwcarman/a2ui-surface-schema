@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeRegex } from "../node_modules/@a2ui/web_core/src/common/regex_subset.js";
 import { complement, refusal } from "../src/regex";
+import { seeded } from "./seeded";
 
 const SAFETY: Record<string, string> = {
   NESTED_QUANTIFIER: "a repeat inside a repeat",
@@ -274,31 +275,24 @@ describe("a regex check's pattern", () => {
       "}", "\\uD83D", "\\cA", "\\0", "\\t", "\\D", "\\W", "\\S", "\\p{L}", "\\k<a>", "(?<a>", "(?!", "(?<=",
       "{2,1}", "{,2}", "a", "\\.", "[\\d]", "[a-]", "[^\\w]", "x", "+?", "{65536}", "\\B",
     ];
-    // A fixed seed: the same patterns every run.
-    let seed = 7;
-    const random = (n: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % n;
-    };
+    const { random, pick } = seeded(7);
     for (let run = 0; run < 40_000; run += 1) {
       let pattern = "";
-      for (let i = random(10); i >= 0; i -= 1) pattern += pieces[random(pieces.length)];
+      for (let i = random(10); i >= 0; i -= 1) pattern += pick(pieces);
       expect(refusal(pattern), pattern).toBe(theirs(pattern));
     }
   });
 
   it("of two classes that may share a character is refused exactly as the renderer refuses it", () => {
     const edges = [0x00, 0x01, 0x60, 0x61, 0x62, 0x63, 0x7a, 0x7b, 0xd7fe, 0xd7ff, 0xe000, 0xe001, 0x10fffe, 0x10ffff];
-    let seed = 17;
-    const random = (n: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % n;
-    };
-    const char = () => `\\u{${(edges[random(edges.length)] as number).toString(16)}}`;
+    const { random, pick } = seeded(17);
+    const char = () => `\\u{${pick(edges).toString(16)}}`;
     const item = () => {
       if (random(3) === 0) return char();
-      const [a, b] = [random(edges.length), random(edges.length)].sort((x, y) => x - y);
-      return `\\u{${(edges[a as number] as number).toString(16)}}-\\u{${(edges[b as number] as number).toString(16)}}`;
+      const first = pick(edges);
+      const second = pick(edges);
+      const [low, high] = first <= second ? [first, second] : [second, first];
+      return `\\u{${low.toString(16)}}-\\u{${high.toString(16)}}`;
     };
     const charClass = () => `[${random(2) === 0 ? "^" : ""}${Array.from({ length: 1 + random(3) }, item).join("")}]`;
     for (let run = 0; run < 20_000; run += 1) {
@@ -330,14 +324,10 @@ describe("a regex check's pattern", () => {
       }),
     ];
     const shapes = [(x: string, y: string) => `${x}*${y}*`, (x: string, y: string) => `(?:${x}|${y})*`];
-    let seed = 13;
-    const random = (n: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % n;
-    };
+    const { pick } = seeded(13);
     for (let run = 0; run < 30_000; run += 1) {
-      const shape = shapes[random(shapes.length)] as (x: string, y: string) => string;
-      const pattern = shape(atoms[random(atoms.length)] as string, atoms[random(atoms.length)] as string);
+      const shape = pick(shapes);
+      const pattern = shape(pick(atoms), pick(atoms));
       expect(refusal(pattern), pattern).toBe(theirs(pattern));
     }
   });

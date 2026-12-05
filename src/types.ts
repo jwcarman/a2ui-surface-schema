@@ -2,7 +2,7 @@
 // extension it defines. Everything here is plain JSON.
 
 /** A JSON Schema (2020-12) fragment. */
-export type JsonSchema = { [keyword: string]: unknown };
+export type JsonSchema = Record<string, unknown>;
 
 /** A reference to a value type: its name, `{ "array": <ref> }`, or an inline JSON Schema. */
 export type TypeRef = string | { array: TypeRef } | JsonSchema;

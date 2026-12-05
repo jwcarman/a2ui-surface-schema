@@ -464,7 +464,7 @@ describe("a check condition, case by case", () => {
   const derive = (component: string, condition: unknown) =>
     surfaceSchema(
       catalog,
-      [{ id: "root", component, label: "L", value: v, "@checks": [{ condition, message: "m" }] } as SurfaceComponent],
+      [{ id: "root", component, label: "L", value: v, "@checks": [{ condition, message: "m" }] }],
       { problems: "collect" },
     );
   const cases: [string, unknown, JsonSchemaLike, string[]][] = [

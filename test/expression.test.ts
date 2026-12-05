@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { ExpressionError, parseTemplate } from "../src/expression";
+import { seeded } from "./seeded";
 
 /** web_core's parts, adapted as its v1.0 formatString adapts them (a catalogId aside). */
 function adapt(part: unknown): unknown {
@@ -130,15 +131,10 @@ describe("a formatString template", () => {
 
   it("reads any template made of the grammar's pieces as the renderer does", () => {
     const pieces = ["${", "}", "\\", "$", "{", "(", ")", ":", ",", "'", '"', " ", "/a", "x", "1", "-", ".", "e", "@", "f"];
-    // A fixed seed: the same templates every run.
-    let seed = 42;
-    const random = (n: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % n;
-    };
+    const { random, pick } = seeded(42);
     for (let run = 0; run < 5000; run += 1) {
       let input = "";
-      for (let i = random(12); i >= 0; i -= 1) input += pieces[random(pieces.length)];
+      for (let i = random(12); i >= 0; i -= 1) input += pick(pieces);
       expect(ours(input), input).toEqual(theirs(input));
     }
   });

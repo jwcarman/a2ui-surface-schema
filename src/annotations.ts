@@ -107,13 +107,13 @@ function entries<T>(
 }
 
 /** An annotation's own keys: unknown ones reported and left out, each known one kept as `read` keeps it. */
-function annotation<T extends object>(
+function annotation(
   value: unknown,
   place: Place,
   path: string,
   report: Report,
   read: Record<string, (held: unknown, path: string) => unknown>,
-): T | undefined {
+): Json | undefined {
   if (!isObject(value)) {
     report(at(place, path), "it isn't an object");
     return undefined;
@@ -128,7 +128,7 @@ function annotation<T extends object>(
     const result = keep(held, inside(path, key));
     if (result !== undefined) kept[key] = result;
   }
-  return kept as T;
+  return kept;
 }
 
 function binds(value: unknown, place: Place, path: string, report: Report): Record<string, BindAnnotation> | undefined {
@@ -167,7 +167,9 @@ function component(value: unknown, place: Place, path: string, report: Report): 
 }
 
 function fn(value: unknown, place: Place, path: string, report: Report): FunctionExtension | undefined {
-  return annotation(value, place, path, report, { args: (held, where) => binds(held, place, where, report) });
+  return annotation(value, place, path, report, {
+    args: (held, where) => binds(held, place, where, report),
+  });
 }
 
 /** A sidecar, as far as the extension's schema reads it; undefined when it isn't one at all. */
@@ -177,13 +179,16 @@ export function checkedSidecar(value: unknown, report: Report): Sidecar | undefi
     report(place.whole, `it isn't an object with a string "catalogId"`);
     return undefined;
   }
-  return annotation<Sidecar>(value, place, "", report, {
-    catalogId: (held) => held,
+  const kept = annotation(value, place, "", report, {
+    // A key the extension has, set below where it's known to be a string.
+    catalogId: () => undefined,
     version: (held, where) => version(held, place, where, report),
     types: (held, where) => types(held, place, where, report),
     components: (held, where) => entries(held, place, where, report, (entry, name) => component(entry, place, name, report)),
     functions: (held, where) => entries(held, place, where, report, (entry, name) => fn(entry, place, name, report)),
   });
+  // Its catalogId is a string, as checked above.
+  return { ...kept, catalogId: value.catalogId };
 }
 
 /** A component's own annotation, named by its component. */
@@ -201,10 +206,9 @@ export function checkedFunction(value: unknown, name: string, report: Report): F
 /** The catalog's own annotation. */
 export function checkedCatalog(value: unknown, report: Report): CatalogExtension {
   const place = { whole: "the catalog's annotation", part: "the catalog's annotation" };
-  return (
-    annotation<CatalogExtension>(value, place, "", report, {
-      version: (held, where) => version(held, place, where, report),
-      types: (held, where) => types(held, place, where, report),
-    }) ?? {}
-  );
+  const kept = annotation(value, place, "", report, {
+    version: (held, where) => version(held, place, where, report),
+    types: (held, where) => types(held, place, where, report),
+  });
+  return kept ?? {};
 }

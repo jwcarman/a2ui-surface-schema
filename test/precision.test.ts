@@ -104,7 +104,7 @@ const catalog: CatalogDocument = {
             type: { type: "array" },
             constraints: {
               items: { minimum: { "@prop": "/min" }, maximum: { "@prop": "/max" } },
-              maxItems: { "@prop": "/variant", cases: { single: 1 } },
+              maxItems: { "@prop": "/variant", cases: { single: 1, null: 2, "[object Object]": 3 } },
               minItems: { "@prop": "/variant", cases: "ignored" },
               uniqueItems: true,
               contains: { enum: { "@props": "/options/*/value" } },
@@ -272,5 +272,12 @@ describe("constraints", () => {
       uniqueItems: true,
       prefixItems: [{ const: 0 }, { type: "number" }],
     });
+  });
+
+  it("name a case by a scalar or null, and none by an object or a list", () => {
+    expect(ranged({ variant: null, options: [], steps: [] }).r).toMatchObject({ maxItems: 2 });
+    for (const variant of [{}, []]) {
+      expect(ranged({ variant, options: [], steps: [] }).r).not.toHaveProperty("maxItems");
+    }
   });
 });

@@ -151,8 +151,9 @@ function shareAValue(a: Set<string> | undefined, b: Set<string> | undefined): bo
   return [...a].some((type) => within(type, b)) || [...b].some((type) => within(type, a));
 }
 
-/** Only a `type`: `{ "type": "string" }`. */
-const isBare = (schema: JsonSchema): boolean => Object.keys(schema).length === 1 && "type" in schema;
+/** The types a schema of only a `type` allows (`{ "type": "string" }`); undefined for any other schema. */
+const bareTypes = (schema: JsonSchema): Set<string> | undefined =>
+  Object.keys(schema).length === 1 && "type" in schema ? typesOf(schema) : undefined;
 
 /**
  * Two types as one, when some value has both: the narrower when the other is a bare type it is within, else both
@@ -163,8 +164,10 @@ function refine(a: JsonSchema, b: JsonSchema): JsonSchema | undefined {
   const aTypes = typesOf(a);
   const bTypes = typesOf(b);
   if (!shareAValue(aTypes, bTypes)) return undefined;
-  if (isBare(a) && bTypes !== undefined && allWithin(bTypes, aTypes as Set<string>)) return b;
-  if (isBare(b) && aTypes !== undefined && allWithin(aTypes, bTypes as Set<string>)) return a;
+  const aBare = bareTypes(a);
+  const bBare = bareTypes(b);
+  if (aBare !== undefined && bTypes !== undefined && allWithin(bTypes, aBare)) return b;
+  if (bBare !== undefined && aTypes !== undefined && allWithin(aTypes, bBare)) return a;
   return { allOf: [a, b] };
 }
 
@@ -297,10 +300,8 @@ function describe(node: Node): string {
 /** Puts a node at a path's keys (`*` for an array's items), merging with whatever is there. */
 export function insert(root: ObjectNode, keys: string[], node: Node, problems: Problem[]): ObjectNode {
   const source = [...node.sources].join(", ");
-  const wrap = (index: number): Node => {
-    if (index === keys.length) return node;
-    const key = keys[index] as string;
-    const inner = wrap(index + 1);
+  // Built from the last key out: each key holds what the keys after it built.
+  const wrapped = keys.reduceRight<Node>((inner, key) => {
     if (key === ITEMS) return arrayNode(inner, source);
     if (isIndex(key)) {
       // One item shows it, so other items needn't have it.
@@ -310,20 +311,23 @@ export function insert(root: ObjectNode, keys: string[], node: Node, problems: P
     const object = objectNode(source);
     object.props.set(key, inner);
     return object;
-  };
-  return merge("", root, wrap(0), problems) as ObjectNode;
+  }, node);
+  return merge("", root, wrapped, problems) as ObjectNode;
 }
 
 // Writing it out.
+
+/** A list, of anything: Array.isArray narrows to a list of any, which would type nothing in it. */
+const isList = (value: unknown): value is unknown[] => Array.isArray(value);
 
 /** The leaf's schema with its constraints and the checks given, each held (a bound the tighter), and null where every
  * use allows it. */
 function leafSchema(node: Leaf, checks: JsonSchema[]): JsonSchema {
   const schema = [node.constraints, ...checks].reduce(mergeConstraints, { ...node.schema });
   if (!node.nullable || Object.keys(schema).length === 0) return schema;
-  const types = typeof schema.type === "string" ? [schema.type] : schema.type;
+  const types: unknown = typeof schema.type === "string" ? [schema.type] : schema.type;
   // An enum or const would still turn null away, so only a bare type list takes it.
-  if (Array.isArray(types) && !("enum" in schema) && !("const" in schema)) {
+  if (isList(types) && !("enum" in schema) && !("const" in schema)) {
     return { ...schema, type: types.includes("null") ? types : [...types, "null"] };
   }
   return { anyOf: [schema, { type: "null" }] };
@@ -415,7 +419,7 @@ export function lookup(root: Node, keys: string[]): Node | undefined {
     if (node === undefined) return undefined;
     // An array's items are at `*` or an index, a map's at any key; only an object has props, and a leaf has neither.
     if (node.kind === "array") node = key === ITEMS || node.keyed || isIndex(key) ? node.items : undefined;
-    else node = (node as ObjectNode).props?.get(key);
+    else node = node.kind === "object" ? node.props.get(key) : undefined;
   }
   return node;
 }

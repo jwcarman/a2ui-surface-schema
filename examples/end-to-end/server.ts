@@ -91,7 +91,7 @@ export function beforeSend(prepared: Prepared, model: Model, update: DataModelUp
     if (error instanceof A2uiDataError) return refuse(error.message);
     throw error;
   }
-  const value = next.get("/") as Model;
+  const value = next.get<Model>("/");
   return prepared.populate(value) ? { ok: true, value } : { ok: false, issues: issues(prepared.populate) };
 }
 

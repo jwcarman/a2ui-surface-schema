@@ -43,8 +43,11 @@ const isScalar = (value: unknown): value is string | number | boolean =>
   typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 
 /** A record's own entry: names come from the surface, so `constructor` must not find Object's. */
-const ownEntry = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
+const ownEntry = <T>(record: Readonly<Record<string, T>> | null | undefined, key: string): T | undefined =>
   typeof record === "object" && record !== null && Object.hasOwn(record, key) ? record[key] : undefined;
+
+/** The one item of a list of exactly one; undefined for any other list. */
+const single = <T>(items: readonly T[]): T | undefined => (items.length === 1 ? items[0] : undefined);
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -85,7 +88,8 @@ const DYNAMIC: Record<string, JsonSchema> = {
 /** A value matching any of these schemas: one type list where each is only a type, `{}` if any allows anything. */
 function either(schemas: JsonSchema[]): JsonSchema {
   const distinct = [...new Map(schemas.map((schema) => [JSON.stringify(schema), schema])).values()];
-  if (distinct.length === 1) return distinct[0] as JsonSchema;
+  const only = single(distinct);
+  if (only !== undefined) return only;
   if (distinct.some((schema) => Object.keys(schema).length === 0)) return {};
   const types = distinct.map((schema) => (Object.keys(schema).length === 1 ? schema.type : undefined));
   if (types.every((type) => typeof type === "string")) return { type: types };
@@ -139,7 +143,9 @@ function jsonType(value: unknown): string {
 /** The types a context value's schema allows, for comparing contexts: integer is a number, none at all is any. */
 function typesOf(schema: JsonSchema): Set<string> {
   if ("const" in schema) return new Set([jsonType(schema.const)]);
-  return new Set([schema.type ?? []].flat().map((type) => (type === "integer" ? "number" : String(type))));
+  // A JSON Schema's type is a name, or a list of them.
+  const types = [schema.type ?? []].flat() as string[];
+  return new Set(types.map((type) => (type === "integer" ? "number" : type)));
 }
 
 /** A context's keys and the types each may hold. */
@@ -229,7 +235,7 @@ function allOf(parts: JsonSchema[]): JsonSchema {
 function anyOf(parts: JsonSchema[]): JsonSchema {
   if (parts.some(isAnything)) return {};
   const kept = parts.filter((part) => !isNothing(part));
-  return kept.length === 0 ? NOTHING : kept.length === 1 ? (kept[0] as JsonSchema) : { anyOf: kept };
+  return kept.length === 0 ? NOTHING : (single(kept) ?? { anyOf: kept });
 }
 
 /** Not this schema: `{}` and NOTHING swap, as any other lone `not` unwraps. */
@@ -445,7 +451,7 @@ class Walk {
       return;
     }
     this.#budget -= 1;
-    this.nested({ component }, () => this.walkComponent(component, base));
+    this.nested({ component }, () => { this.walkComponent(component, base); });
   }
 
   walkComponent(component: SurfaceComponent, base: string): void {
@@ -560,7 +566,8 @@ class Walk {
     const value = valueAt(literals.values, pointer, stars);
     if (value !== undefined) return value;
     const keys = pointer.split("/").filter(Boolean);
-    return keys.length === 1 ? ownEntry(literals.defaults, keys[0] as string) : undefined;
+    const key = single(keys);
+    return key === undefined ? undefined : ownEntry(literals.defaults, key);
   }
 
   /** Each top-level prop's catalog `default`, gathered as `propsOf` gathers the props. */
@@ -570,7 +577,7 @@ class Walk {
       // A part that isn't a schema declares nothing.
       if (!isObject(part)) return;
       const local = this.local(part);
-      if (local !== undefined) return this.following(local, undefined, () => gather(local));
+      if (local !== undefined) return this.following(local, undefined, () => { gather(local); });
       if (isObject(part.properties)) {
         // A prop with no default reaches nothing, as one that isn't there does.
         for (const [name, prop] of Object.entries(part.properties)) defaults[name] = isObject(prop) ? prop.default : undefined;
@@ -733,6 +740,8 @@ class Walk {
       const literal = this.reach(literals, value["@prop"], []);
       if (literal === undefined || isDynamic(literal)) return OMIT;
       if (!isObject(value.cases)) return literal;
+      // A case is named by a scalar or null: an object or a list names none.
+      if (literal !== null && !isScalar(literal)) return OMIT;
       return ownEntry(value.cases, String(literal)) ?? OMIT;
     }
     if (typeof value["@props"] === "string") {
@@ -764,7 +773,7 @@ class Walk {
         return;
       }
       const local = this.local(part);
-      if (local !== undefined) return this.following(local, undefined, () => gather(local));
+      if (local !== undefined) return this.following(local, undefined, () => { gather(local); });
       if (isObject(part.properties)) {
         for (const [name, prop] of Object.entries(part.properties)) {
           // A prop whose schema is `false` can't be given, so it isn't declared.
@@ -812,7 +821,7 @@ class Walk {
     if (local !== undefined) return this.following(local, { kind: "dynamic", schema: {} }, () => this.shape(local));
     // A union reads the same under either keyword: a serialized catalog writes anyOf, the basic catalog's Icon oneOf.
     for (const branches of [schema.anyOf, schema.oneOf]) {
-      const union = Array.isArray(branches) ? this.union(branches as JsonSchema[]) : undefined;
+      const union = Array.isArray(branches) ? this.union(branches.filter(isObject)) : undefined;
       if (union !== undefined) return union;
     }
     if (Array.isArray(schema.allOf)) {
@@ -841,9 +850,10 @@ class Walk {
     const bindable = branches.some((branch) => refName(branch) === "DataBinding");
     if (!bindable) return undefined;
     const literals = branches.filter((branch) => branch.$ref === undefined);
+    const only = single(literals);
     return {
       kind: "dynamic",
-      schema: literals.length === 1 ? typeOnly(literals[0] as JsonSchema) : {},
+      schema: only === undefined ? {} : typeOnly(only),
       literal: { anyOf: literals },
     };
   }
@@ -1055,7 +1065,7 @@ class Walk {
    * with contexts of different keys or types is a problem: a handler takes one shape.
    */
   events(): Record<string, JsonSchema> {
-    type Seen = { schemas: Map<string, JsonSchema>; shapes: { shape: Shaped; component: string }[] };
+    interface Seen { schemas: Map<string, JsonSchema>; shapes: { shape: Shaped; component: string }[] }
     const byName = new Map<string, Seen>();
     const more = new Map<string, number>();
     for (const { name, component, context } of this.sent) {
@@ -1077,7 +1087,7 @@ class Walk {
     const events: Record<string, JsonSchema> = {};
     for (const [name, { schemas, shapes }] of byName) {
       const distinct = [...schemas.values()];
-      events[name] = distinct.length === 1 ? (distinct[0] as JsonSchema) : { anyOf: distinct };
+      events[name] = single(distinct) ?? { anyOf: distinct };
       if (shapes.length > 1) {
         const listed = shapes.map(({ shape, component }) => `${shapeText(shape)} by ${component}`).join(", ");
         const others = more.get(name);
@@ -1133,7 +1143,7 @@ class Walk {
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label), however deep it nests. */
   literal(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
-    this.nested(scope, () => this.literalValue(scope, value, schema, writes));
+    this.nested(scope, () => { this.literalValue(scope, value, schema, writes); });
   }
 
   literalValue(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
@@ -1157,7 +1167,8 @@ class Walk {
 
   /** A literal object's props: its schema's own, and each `oneOf`/`anyOf` branch's (an Icon's `{svgPath}`). */
   literalProps(schema: JsonSchema): Record<string, JsonSchema> {
-    const branches = [schema.oneOf, schema.anyOf].flatMap((list) => (Array.isArray(list) ? list : [])) as JsonSchema[];
+    // A branch that isn't a schema (or a oneOf that isn't a list) adds none.
+    const branches = [schema.oneOf, schema.anyOf].flat().filter(isObject);
     const props: Record<string, JsonSchema> = {};
     for (const part of [schema, ...branches]) {
       const resolved = this.local(part) ?? part;
@@ -1169,7 +1180,7 @@ class Walk {
 
   /** A function call's arguments are typed by the function's definition in the catalog. */
   walkCall(scope: Scope, call: { "@call": string; args?: Json }): void {
-    this.nested(scope, () => this.walkArgs(scope, call));
+    this.nested(scope, () => { this.walkArgs(scope, call); });
   }
 
   walkArgs(scope: Scope, call: { "@call": string; args?: Json }): void {
@@ -1195,7 +1206,7 @@ class Walk {
         message: `${scope.component.id} calls "${call["@call"]}", which the catalog doesn't define.`,
       });
     }
-    const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
+    const argsSchema = isObject(definition?.properties) ? (definition.properties).args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
     const annotations = this.argsOf(call["@call"], definition);
     const template = call["@call"] === "formatString" ? call.args?.value : undefined;
@@ -1329,33 +1340,33 @@ class Walk {
       return undefined;
     };
     if (!path.startsWith("/") && scope.base === "") {
-      return refuse({
+      refuse({
         code: "outsideTemplate",
         component: id,
         path,
         message: `${id} reads "${path}", a relative path outside a template; write it as "/${path}".`,
-      });
+      }); return;
     }
     const keys = pathKeys(path, scope.base);
     if (keys.length === 0) {
-      return refuse({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
+      refuse({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` }); return;
     }
     const forbidden = keys.find((key) => FORBIDDEN.has(key));
     if (forbidden !== undefined) {
-      return refuse({
+      refuse({
         code: "forbiddenKey",
         component: id,
         path,
         message: `${id} binds "${path}", whose key "${forbidden}" the renderer refuses.`,
-      });
+      }); return;
     }
     if (keys.length > MAX_DEPTH) {
-      return refuse({
+      refuse({
         code: "tooDeep",
         component: id,
         path,
         message: `${id} binds a path more than ${MAX_DEPTH} keys deep, which isn't read.`,
-      });
+      }); return;
     }
     return keys;
   }

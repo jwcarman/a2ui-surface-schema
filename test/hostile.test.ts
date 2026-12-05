@@ -393,7 +393,7 @@ describe("keys the renderer refuses", () => {
       { id: "root", component: "Column", children: ["a", "b"] },
       { id: "label", component: "Text", text: "Go" },
       button("a", { name: "__proto__", context: {} }),
-      button("b", { name: "go", context: JSON.parse('{"__proto__": 1, "kept": 2}') }),
+      button("b", { name: "go", context: JSON.parse('{"__proto__": 1, "kept": 2}') as unknown }),
     ]);
     expect(result.problems).toEqual([
       {
@@ -792,6 +792,45 @@ describe("an odd catalog or sidecar", () => {
     ]);
   });
 
+  it("reads a branch of a literal's union that isn't a schema as declaring nothing", () => {
+    const odd = {
+      catalogId: "c",
+      components: {
+        X: {
+          properties: {
+            option: {
+              anyOf: [null, { type: "object", properties: { label: { $ref: "common_types.json#/$defs/DynamicString" } } }],
+            },
+          },
+        },
+      },
+    };
+    const result = collect(odd, [{ id: "root", component: "X", option: { label: { "@path": "/label" } } }]);
+    expect(result.problems).toEqual([]);
+    expect(result.populate.properties).toEqual({ label: { type: "string" } });
+  });
+
+  it("reads a prop's default only for a pointer to the prop itself, whatever the prop is named", () => {
+    const odd = {
+      catalogId: "c",
+      components: {
+        X: {
+          properties: { undefined: { type: "string", default: "money" } },
+          metadata: {
+            extensions: {
+              com_jwcarman_valueSchema: {
+                binds: { v: { select: "/undefined/deeper", cases: { money: "number" }, default: "text" } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const result = collect(odd, [{ id: "root", component: "X", v: { "@path": "/v" } }]);
+    expect(result.problems).toEqual([]);
+    expect(result.populate.properties).toEqual({ v: { type: "string" } });
+  });
+
   it("reads a part that isn't a schema as giving no defaults to an annotated prop", () => {
     const odd = {
       catalogId: "c",
@@ -860,7 +899,7 @@ describe("an annotation without a mode", () => {
       g: fn(),
     };
     const result = surfaceSchema(
-      { ...catalog, functions } as CatalogDocument,
+      { ...catalog, functions },
       [
         { id: "root", component: "Column", children: ["a", "b"] },
         { id: "a", component: "Text", text: { "@call": "f", args: { value: { "@path": "/n" } } } },
@@ -1034,7 +1073,7 @@ describe("work a surface can make", () => {
 
   it("refuses a components list that isn't a list, instead of crashing", () => {
     for (const components of [undefined, null, {}, "root"]) {
-      expect(derive(components as unknown as unknown[]).problems).toEqual([
+      expect(derive(components as unknown[]).problems).toEqual([
         { code: "invalidComponent", message: "The components aren't a list." },
       ]);
     }

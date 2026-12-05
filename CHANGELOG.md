@@ -111,7 +111,7 @@ All notable changes to this project are documented in this file. The format foll
   component visits, with a `tooDeep` problem. One event sent from thousands of components derives in linear time.
 - A catalog whose references lead back to themselves, a component or function defined as something other than a
   schema, a catalog without components, components that aren't a list, and a sidecar that isn't one no longer crash
-  the walk.
+  the walk. Nor does a union branch that isn't a schema (`anyOf: [null, ...]`), which declares nothing.
 
 ## [0.3.0] - 2026-12-04
 

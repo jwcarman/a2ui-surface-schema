@@ -9,13 +9,12 @@ import {
   type ActionMessage,
   type DataModelMessage,
   type Prepared,
-  type Surface,
 } from "../examples/end-to-end/server.ts";
 import contact from "../examples/end-to-end/surface.json";
 
 /** The prepared contact surface; the test fails here if it doesn't prepare. */
 function prepared(): Prepared {
-  const outcome = prepare(contact as Surface);
+  const outcome = prepare(contact);
   if (!outcome.ok) throw new Error(JSON.stringify(outcome.issues));
   return outcome.value;
 }

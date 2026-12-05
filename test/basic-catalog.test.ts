@@ -38,11 +38,13 @@ function dataModel(messages: Message[]): unknown {
       continue;
     }
     let node = root as Record<string, unknown>;
-    for (const key of keys.slice(0, -1)) {
+    const last = keys.pop();
+    if (last === undefined) throw new Error("A path names a key.");
+    for (const key of keys) {
       const next = node[key];
       node = (typeof next === "object" && next !== null ? next : (node[key] = {})) as Record<string, unknown>;
     }
-    node[keys.at(-1) as string] = value;
+    node[last] = value;
   }
   return root;
 }

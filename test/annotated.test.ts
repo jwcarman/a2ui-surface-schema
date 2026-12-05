@@ -139,7 +139,7 @@ describe("an annotated catalog", () => {
             properties: {
               customer: { type: ["string", "null"] },
               due: { type: ["string", "null"], format: "date" },
-              total: expect.objectContaining({ title: "Money", type: ["object", "null"] }),
+              total: expect.objectContaining({ title: "Money", type: ["object", "null"] }) as unknown,
               canComplete: { type: "boolean" },
               id: {},
             },
@@ -170,7 +170,7 @@ describe("a sidecar", () => {
 
   it("annotates a catalog you don't own", () => {
     const result = surfaceSchema(
-      basic as unknown as CatalogDocument,
+      basic,
       [
         { id: "root", component: "Column", children: ["day", "at"] },
         { id: "day", component: "DateTimeInput", enableDate: true, value: { "@path": "/visit/day" } },

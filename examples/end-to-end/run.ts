@@ -8,11 +8,10 @@ import {
   type DataModelMessage,
   type Issue,
   type Outcome,
-  type Surface,
 } from "./server.ts";
 import contact from "./surface.json" with { type: "json" };
 
-const prepared = prepare(contact as Surface);
+const prepared = prepare(contact);
 if (!prepared.ok) throw new Error(forAgent(prepared.issues));
 const surface = prepared.value;
 
@@ -23,7 +22,7 @@ function report(name: string, outcome: Outcome<unknown>, explain: (issues: Issue
 }
 
 // Checkpoint 1: the agent's data model, before it goes out to the renderer. A refusal goes back to the agent.
-const sent = (name: string, outcome: Outcome<unknown>): void => report(name, outcome, forAgent);
+const sent = (name: string, outcome: Outcome<unknown>): void => { report(name, outcome, forAgent); };
 const model = { contact: { displayName: "Ada Lovelace", id: "c-1" } };
 sent("a data model with what the surface shows", beforeSend(surface, {}, { value: model }));
 sent("a data model missing the heading", beforeSend(surface, {}, { value: { contact: { id: "c-1" } } }));
@@ -31,8 +30,7 @@ sent("a topic the picker doesn't offer", beforeSend(surface, model, { path: "/co
 
 // Checkpoint 2: the user's action, when it comes back from the renderer. It isn't the agent's output, so a refusal
 // goes to the server's log (or back to the client), not to the agent.
-const received = (name: string, outcome: Outcome<unknown>): void =>
-  report(name, outcome, (found) => found.map((issue) => `- ${issue.at}: ${issue.message}`).join("\n"));
+const received = (name: string, outcome: Outcome<unknown>): void => { report(name, outcome, (found) => found.map((issue) => `- ${issue.at}: ${issue.message}`).join("\n")); };
 const action = (changes: Partial<ActionMessage["action"]> = {}): ActionMessage => ({
   version: "1.0",
   action: {

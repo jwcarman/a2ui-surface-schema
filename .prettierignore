@@ -1,0 +1,8 @@
+dist
+coverage
+reports
+site
+.stryker-tmp
+package-lock.json
+# MkDocs reads Markdown as Python-Markdown, whose 4-space list indents Prettier rewrites; the prose is formatted by hand.
+*.md

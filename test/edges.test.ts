@@ -191,7 +191,7 @@ function annotated(binds: Record<string, unknown>, extra: Record<string, unknown
     functions: catalog.functions,
     $defs: { Shown: { type: "object", properties: { shown: dynamicValue } } },
     components: {
-      Column: catalog.components.Column as CatalogDocument["components"][string],
+      Column: { ...catalog.components.Column },
       Thing: {
         type: "object",
         allOf: [{ $ref: "#/$defs/Shown" }, { type: "object", properties: { value: dynamicValue, ...extra } }],

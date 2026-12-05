@@ -38,8 +38,8 @@ function normalize(ranges: Range[]): Range[] {
 export function complement(ranges: Range[]): Range[] {
   const sorted = [...ranges].sort((a, b) => a.start - b.start);
   // Each gap runs from the end of what came before (the furthest any range reached) to the next range's start.
-  const reached = sorted.map((_, i) => Math.max(-1, ...sorted.slice(0, i).map((part) => part.end)));
-  const gaps = sorted.map((part, i) => range((reached[i] as number) + 1, part.start - 1));
+  // Each gap runs from past the furthest end before it to just before its range.
+  const gaps = sorted.map((part, i) => range(Math.max(-1, ...sorted.slice(0, i).map((before) => before.end)) + 1, part.start - 1));
   const last = Math.max(-1, ...sorted.map((part) => part.end));
   return normalize([...gaps, range(last + 1, MAX_CODE_POINT)]);
 }
@@ -72,7 +72,7 @@ const CONTROLS = new Map([
   [0x76, 0x0b],
 ]);
 /** The characters an escape may make literal: `^$\.*+?()[]{}|/`. */
-const SYNTAX = new Set([..."^$\\.*+?()[]{}|/"].map((char) => char.codePointAt(0) as number));
+const SYNTAX = new Set(Array.from("^$\\.*+?()[]{}|/", (char) => char.charCodeAt(0)));
 
 /** Reads a pattern's code points; a lone surrogate is refused. */
 class Scanner {
@@ -397,7 +397,7 @@ function adjacentOverlap(node: RegexNode): boolean {
 }
 
 /** The code points in a string, as the renderer counts a pattern's length and a value's. */
-export const codePoints = (text: string): number => [...text].length;
+export const codePoints = (text: string): number => Array.from(text).length;
 
 /** Why the renderer refuses a pattern, or undefined if it reads it. */
 export function refusal(pattern: string): string | undefined {

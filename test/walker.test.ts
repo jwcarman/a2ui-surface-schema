@@ -555,9 +555,10 @@ describe("annotations", () => {
       properties: { n: { type: "number", minimum: 1, exclusiveMinimum: { "@prop": 5 }, format: "plain" } },
     });
     expect(result.populate.required).toEqual(["max"]);
-    expect(Object.keys((result.populate.properties as Record<string, object>).n as object)).toEqual(["type", "minimum", "exclusiveMinimum", "format"]);
+    // In the order the annotation's constraints give them.
+    expect(Object.keys((result.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual(["type", "minimum", "exclusiveMinimum", "format"]);
     const bare = run([{ id: "e", component: "Editor", value: { "@path": "/n" } }]);
-    expect(Object.keys((bare.populate.properties as Record<string, object>).n as object)).toEqual(["type", "exclusiveMinimum", "format"]);
+    expect(Object.keys((bare.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual(["type", "exclusiveMinimum", "format"]);
     expect(result.submit.properties).toEqual({ n: { type: "number", minimum: 1, exclusiveMinimum: { "@prop": 5 }, format: "plain" } });
   });
 

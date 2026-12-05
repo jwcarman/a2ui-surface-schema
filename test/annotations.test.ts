@@ -3,6 +3,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import extension from "../schema/value-schema.schema.json";
 import { checkedCatalog, checkedComponent, checkedFunction, checkedSidecar } from "../src/annotations";
+import { seeded } from "./seeded";
 
 const ajv = new Ajv2020({ strict: false });
 ajv.addSchema(extension);
@@ -171,13 +172,7 @@ describe("an annotation", () => {
   });
 
   it("keeps only what the extension's schema accepts, and keeps all of what it accepts", () => {
-    // A fixed seed: the same values every run.
-    let seed = 11;
-    const random = (n: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % n;
-    };
-    const pick = <T>(choices: T[]): T => choices[random(choices.length)] as T;
+    const { random, pick } = seeded(11);
     const odd = () => pick<unknown>([null, 5, true, "s", [], {}, ["/a"], { array: 5 }, { array: "t" }]);
     const maybe = (make: () => unknown) => (random(5) === 0 ? odd() : make());
     const typeRef = (): unknown =>
