@@ -9,6 +9,8 @@
 [![npm](https://img.shields.io/npm/v/@jwcarman/a2ui-surface-schema)](https://www.npmjs.com/package/@jwcarman/a2ui-surface-schema)
 [![Docs](https://img.shields.io/badge/docs-jwcarman.github.io-3a4bc7)](https://jwcarman.github.io/a2ui-surface-schema/)
 [![CI](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/codeql.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jwcarman/a2ui-surface-schema/badge)](https://scorecard.dev/viewer/?uri=github.com/jwcarman/a2ui-surface-schema)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_a2ui-surface-schema&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema)
@@ -217,9 +219,11 @@ API, and it may well change once the first real catalog (roux's) adopts the `val
 
 ## Development
 
-`npm test` runs the tests and `npm run test:coverage` measures coverage, as CI does. `npm run mutate` runs Stryker
+`npm run check` runs what CI runs: the format check, typecheck, lint and tests. `npm run mutate` runs Stryker
 mutation testing locally (it isn't part of CI); it fails below a score of 100, and the few mutants that can't change
 any output are marked in the source with a `Stryker disable` comment that says why.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## License
 
