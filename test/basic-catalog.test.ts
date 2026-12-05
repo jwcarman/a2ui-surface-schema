@@ -7,9 +7,8 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
-import { surfaceSchema, type CatalogDocument, type Sidecar, type SurfaceComponent } from "../src";
+import { BASIC_CATALOG_SIDECAR, surfaceSchema, type CatalogDocument, type SurfaceComponent } from "../src";
 import extension from "../schema/value-schema.schema.json";
-import sidecarJson from "../sidecars/basic-v1_0.json";
 
 const basic = fileURLToPath(
   new URL("../node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basic/", import.meta.url),
@@ -17,7 +16,7 @@ const basic = fileURLToPath(
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 
 const catalog = readJson(`${basic}catalog.json`) as CatalogDocument;
-const sidecar = sidecarJson as Sidecar;
+const sidecar = BASIC_CATALOG_SIDECAR;
 
 interface Message {
   updateComponents?: { components: SurfaceComponent[] };

@@ -84,5 +84,8 @@ surfaceSchema(catalog, components, { sidecar });
 ```
 
 A sidecar is used only when its `catalogId` matches the catalog's; otherwise it's ignored and a `sidecarMismatch`
-problem is reported. Where the catalog annotates a prop (or a function's arg) too, the catalog's annotation wins. The catalog's value types
+problem is reported. Where the catalog annotates a prop (or a function's arg) too, the catalog's annotation wins.
+
+For A2UI's basic catalog, this package ships a sidecar: `BASIC_CATALOG_SIDECAR`. See
+[The Basic Catalog](basic-catalog.md). The catalog's value types
 win over the sidecar's in the same way.

@@ -34,6 +34,9 @@ const isBinding = (value: unknown): value is { "@path": string } =>
   isObject(value) && typeof value["@path"] === "string";
 const isCall = (value: unknown): value is { "@call": string; args?: Json } =>
   isObject(value) && typeof value["@call"] === "string";
+/** A path or a call, which an annotation types; a literal is walked as the catalog declares it. */
+const isDynamic = (value: unknown): value is { "@path": string } | { "@call": string; args?: Json } =>
+  isBinding(value) || isCall(value);
 
 /** What a prop's declared schema makes it, as far as bindings go. */
 type Shape =
@@ -241,7 +244,7 @@ class Walk {
     for (const [name, value] of Object.entries(component)) {
       if (name === "id" || name === "component") continue;
       const annotation = ownEntry(binds, name);
-      if (annotation !== undefined) {
+      if (annotation !== undefined && isDynamic(value)) {
         this.annotated(scope, `${component.id}.${name}`, value, annotation, component);
         continue;
       }
@@ -335,9 +338,15 @@ class Walk {
    * A bound value an annotation types: a component's prop, or a call's arg. Its pointers read `literals`: the
    * component's props, or the call's args.
    */
-  annotated(scope: Scope, source: string, value: unknown, annotation: BindAnnotation, literals: unknown): void {
-    if (!isBinding(value)) {
-      if (isCall(value)) this.walkCall(scope, value);
+  annotated(
+    scope: Scope,
+    source: string,
+    value: { "@path": string } | { "@call": string; args?: Json },
+    annotation: BindAnnotation,
+    literals: unknown,
+  ): void {
+    if (isCall(value)) {
+      this.walkCall(scope, value);
       return;
     }
     const mode = annotation.mode ?? "read";
@@ -662,11 +671,24 @@ class Walk {
       const items = this.shape(schema.items);
       for (const item of value) this.walkValue(scope, item, items, writes);
     } else if (isObject(value)) {
+      const declared = this.literalProps(schema);
       for (const [name, item] of Object.entries(value)) {
-        const prop = ownEntry(schema.properties as Record<string, JsonSchema> | undefined, name);
+        const prop = ownEntry(declared, name);
         if (prop !== undefined) this.walkValue(scope, item, this.shape(prop), false);
       }
     }
+  }
+
+  /** A literal object's props: its schema's own, and each `oneOf`/`anyOf` branch's (an Icon's `{svgPath}`). */
+  literalProps(schema: JsonSchema): Record<string, JsonSchema> {
+    const branches = [schema.oneOf, schema.anyOf].flatMap((list) => (Array.isArray(list) ? list : [])) as JsonSchema[];
+    const props: Record<string, JsonSchema> = {};
+    for (const part of [schema, ...branches]) {
+      const resolved = this.local(part) ?? part;
+      // A part with no properties adds none.
+      Object.assign(props, resolved.properties as Record<string, JsonSchema> | undefined);
+    }
+    return props;
   }
 
   /** A function call's arguments are typed by the function's definition in the catalog. */
@@ -696,7 +718,7 @@ class Walk {
     const annotations = this.argsOf(call["@call"], definition);
     for (const [name, value] of Object.entries(call.args ?? {})) {
       const annotation = ownEntry(annotations, name);
-      if (annotation !== undefined) {
+      if (annotation !== undefined && isDynamic(value)) {
         this.annotated(scope, `${scope.component.id}.${call["@call"]}.${name}`, value, annotation, call.args);
         continue;
       }

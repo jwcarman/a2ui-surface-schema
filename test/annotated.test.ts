@@ -314,6 +314,53 @@ describe("a function's annotated args", () => {
   });
 });
 
+describe("a literal where an annotation would type a binding", () => {
+  const basicCatalog = basic as unknown as CatalogDocument;
+  const sidecar: Sidecar = {
+    catalogId: basicCatalog.catalogId,
+    components: { Icon: { binds: { name: { type: "text" } } } },
+    functions: { formatDate: { args: { value: { type: "date" } } } },
+  };
+
+  it("is walked as the catalog declares it, reading any path inside", () => {
+    const result = surfaceSchema(
+      basicCatalog,
+      [
+        { id: "root", component: "Column", children: ["plain", "drawn", "dated"] },
+        { id: "plain", component: "Icon", name: "home" },
+        { id: "drawn", component: "Icon", name: { svgPath: { "@path": "/shape" } } },
+        { id: "dated", component: "Text", text: { "@call": "formatDate", args: { value: "2026-12-05", format: "d" } } },
+      ],
+      { sidecar },
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.populate.properties).toEqual({ shape: { type: "string" } });
+  });
+});
+
+describe("a literal object whose schema is a union", () => {
+  const glyphs: CatalogDocument = {
+    catalogId: "glyphs",
+    $defs: { Drawn: { type: "object", properties: { path: dynamic("String") } } },
+    components: {
+      Glyph: {
+        type: "object",
+        properties: {
+          one: { oneOf: [{ enum: ["dot"] }, { $ref: "#/$defs/Drawn" }] },
+          any: { anyOf: [{ enum: ["dot"] }, { type: "object", properties: { size: dynamic("Number") } }] },
+        },
+      },
+    },
+  };
+
+  it("reads the paths inside any branch, a local reference's too", () => {
+    const result = surfaceSchema(glyphs, [
+      { id: "root", component: "Glyph", one: { path: { "@path": "/d" } }, any: { size: { "@path": "/size" } } },
+    ]);
+    expect(result.populate.properties).toEqual({ d: { type: "string" }, size: { type: "number" } });
+  });
+});
+
 describe("an annotation's unknown value type", () => {
   it("is refused", () => {
     const broken: CatalogDocument = {

@@ -84,6 +84,15 @@ const DEFAULT_VALUE_TYPES: Readonly<Record<string, JsonSchema>>;
 
 The value types every catalog starts with; see [Value types](../guides/value-schema.md#value-types).
 
+## `BASIC_CATALOG_SIDECAR`
+
+```ts
+const BASIC_CATALOG_SIDECAR: Sidecar;
+```
+
+The sidecar for A2UI's v1.0 basic catalog, also published as JSON at
+`@jwcarman/a2ui-surface-schema/sidecars/basic-v1_0.json`; see [The Basic Catalog](../guides/basic-catalog.md).
+
 ## Input types
 
 ```ts

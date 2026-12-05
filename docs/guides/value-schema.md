@@ -53,7 +53,9 @@ answers to is an `unknownValueType` problem.
 ## Annotations
 
 Each component lists its bindable props under its own `metadata.extensions.com_jwcarman_valueSchema.binds`. An
-annotation replaces inference for that prop. There are four patterns.
+annotation replaces inference for that prop when it's bound to a path or a call; a literal is walked as the catalog
+declares it, so a path inside it (an icon's `{ "svgPath": { "@path": "/shape" } }`) is still read. There are four
+patterns.
 
 ### A fixed type
 

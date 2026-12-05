@@ -95,6 +95,7 @@ nav:
       - The Three Schemas: guides/schemas.md
       - Where Types Come From: guides/type-sources.md
       - The valueSchema Extension: guides/value-schema.md
+      - The Basic Catalog: guides/basic-catalog.md
       - Unexpected Input: guides/problems.md
   - Reference:
       - API: reference/api.md

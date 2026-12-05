@@ -130,7 +130,7 @@ Found by the corpus: `live-invitation-builder` edits `/event/date` with a DateTi
 
 ## The sidecar
 
-**R13.** `sidecars/basic-v1_0.json`, valid against `$defs/Sidecar`, holds:
+**R13.** `src/sidecars/basic-v1_0.json`, valid against `$defs/Sidecar`, holds:
 
 | Value type | Schema |
 | --- | --- |
@@ -161,8 +161,9 @@ date keeps whatever time part the value already had, so a zoned value such as `2
 requires one. web_core also reads a full ISO timestamp into a date-only or time-only picker by cutting it down, but the
 schema asks for the form the picker writes back.
 
-**R14.** The package exports `BASIC_CATALOG_SIDECAR` (typed `Sidecar`) from its entry point, and `"./sidecars/*"` in
-`exports` serves the JSON file. `sidecars` is added to `files`. The JSON file is the source; the export loads it.
+**R14.** The package exports `BASIC_CATALOG_SIDECAR` (typed `Sidecar`) from its entry point, and
+`"./sidecars/basic-v1_0.json"` in `exports` serves the JSON file. The JSON file is the source: it lives in
+`src/sidecars/`, the export imports it (`with { type: "json" }`), and the build copies it into `dist/sidecars/`.
 
 ## Docs and release
 

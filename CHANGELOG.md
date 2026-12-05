@@ -12,6 +12,10 @@ All notable changes to this project are documented in this file. The format foll
   or a sidecar's `functions` (`{ "formatDate": { "args": { "value": { "type": "date" } } } }`). An annotated arg types
   the path it's bound to, which a `DynamicValue` arg otherwise leaves unresolved. Its `select`, `cases` and `@prop`
   pointers read the call's own literal args. `FunctionExtension` is exported, and the extension's schema has it.
+- **`BASIC_CATALOG_SIDECAR`**: a sidecar for A2UI's v1.0 basic catalog, also published as
+  `@jwcarman/a2ui-surface-schema/sidecars/basic-v1_0.json`. It types `Text.text` as any scalar, `Icon.name` as an icon
+  name or `{svgPath}` (so binding it, as A2UI's examples do, isn't a problem), and `formatDate`'s `value` as a date or
+  timestamp. Every example A2UI publishes with the catalog derives with it cleanly, and the tests check that.
 - **Types that refine each other merge.** Two uses of a path whose types differ but share a value are no longer
   `conflictingTypes`. A bare type (`{ "type": "string" }`) gives way to a narrower one within it (a text field's string
   and `formatDate`'s date), and any other pair holds as `allOf`. `integer` is within `number`. Types no value has, a
@@ -22,6 +26,11 @@ All notable changes to this project are documented in this file. The format foll
 - **Breaking**: checks constrain `submit` and event contexts only, not `populate`. A form starts out unfilled, so an
   empty field that a `length`, `regex` or `email` check would refuse is valid data to populate it with. Constraints
   from an annotation's `constraints` still apply to all three.
+
+### Fixed
+
+- A path inside a literal object whose schema is a `oneOf` or `anyOf` (an Icon's `{ "svgPath": { "@path": "/shape" } }`)
+  is read, and so is one inside a literal given to an annotated prop or function arg. Both were skipped.
 
 ## [0.3.0] - 2026-12-04
 

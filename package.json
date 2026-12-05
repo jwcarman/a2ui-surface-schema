@@ -40,7 +40,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./schema/value-schema.schema.json": "./schema/value-schema.schema.json"
+    "./schema/value-schema.schema.json": "./schema/value-schema.schema.json",
+    "./sidecars/basic-v1_0.json": "./dist/sidecars/basic-v1_0.json"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

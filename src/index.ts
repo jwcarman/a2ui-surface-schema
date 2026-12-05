@@ -1,5 +1,6 @@
 export { surfaceSchema } from "./surfaceSchema.js";
 export { DEFAULT_VALUE_TYPES } from "./valueTypes.js";
+export { BASIC_CATALOG_SIDECAR } from "./sidecars/index.js";
 export { SurfaceSchemaError } from "./types.js";
 export type {
   BindAnnotation,

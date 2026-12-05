@@ -81,7 +81,8 @@ Each bound path is typed by the strongest source that says anything about it:
 
 1. **The catalog's own annotations**: `metadata.extensions.com_jwcarman_valueSchema` on a component (below).
 2. **A sidecar**: the same annotations kept in a separate file, keyed by `catalogId`, for a catalog you don't own.
-   Pass it as `surfaceSchema(catalog, components, { sidecar })`.
+   Pass it as `surfaceSchema(catalog, components, { sidecar })`. For A2UI's basic catalog, this package ships one:
+   `{ sidecar: BASIC_CATALOG_SIDECAR }`.
 3. **Inference** from the A2UI common type the prop is declared with:
 
    | Prop schema | Path holds |
