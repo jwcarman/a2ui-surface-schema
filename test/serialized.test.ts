@@ -129,7 +129,6 @@ describe("a catalog serialized with anyOf unions", () => {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       type: "object",
       properties: { count: { type: "number" } },
-      required: ["count"],
       additionalProperties: false,
     });
   });

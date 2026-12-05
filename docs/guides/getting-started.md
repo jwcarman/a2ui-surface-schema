@@ -6,11 +6,6 @@
 npm install @jwcarman/a2ui-surface-schema
 ```
 
-!!! warning "Not published yet"
-
-    The package isn't on npm yet. Until it is, build it from a clone of the repository (`npm ci && npm run build`)
-    and depend on that folder.
-
 The library is ESM only and has no runtime dependencies. You'll want a JSON Schema validator to use its output;
 these docs use [Ajv](https://ajv.js.org).
 
@@ -45,8 +40,8 @@ const { populate, submit, events, unresolved } = surfaceSchema(catalog, componen
 ```
 
 **`populate`** has every bound path. `displayName` is shown and nothing edits it, so it's required. `name` and
-`email` are edited by the text fields, so the renderer creates them and they're optional. `id` is read by the
-event, so it must be there too.
+`email` are edited by the text fields, so the renderer creates them and they're optional. `id` is only sent by the
+event, and the renderer sends an event without a value that's missing, so it's optional too.
 
 ```json
 {
@@ -61,15 +56,17 @@ event, so it must be there too.
         "email": { "type": "string" },
         "id": {}
       },
-      "required": ["displayName", "id"]
+      "required": ["displayName"]
     }
   },
   "required": ["contact"]
 }
 ```
 
-**`submit`** has only what the user edits. The `required` check makes `name` required, and the `email` check adds
-`format: "email"`. Checks hold here and not in `populate`, since a form starts out unfilled.
+**`submit`** has only what the user edits, held to the checks as the renderer runs them. The `required` check
+makes `name` required and turns away `null`, `""` and `[]`. The `email` check adds the renderer's own email pattern,
+and makes `email` required too: the renderer's email check fails a value that isn't there. Checks hold here and not in
+`populate`, since a form starts out unfilled.
 
 ```json
 {
@@ -79,24 +76,24 @@ event, so it must be there too.
     "contact": {
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "email": { "type": "string", "format": "email" }
+        "name": { "type": "string", "not": { "enum": [null, "", []] } },
+        "email": { "type": "string", "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$" }
       },
-      "required": ["name"]
+      "required": ["name", "email"]
     }
   },
   "required": ["contact"]
 }
 ```
 
-**`events.save`** is the context the renderer sends when Save is pressed: exactly `id` and `name`.
+**`events.save`** is the context the renderer sends when Save is pressed: `id` and `name`, and nothing else. Either
+may be missing, since the renderer leaves out a value the data model doesn't have.
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": { "id": {}, "name": { "type": "string" } },
-  "required": ["id", "name"],
   "additionalProperties": false
 }
 ```
@@ -106,7 +103,8 @@ annotation would pin it down; see [Where Types Come From](type-sources.md).
 
 ## Validating
 
-The schemas are JSON Schema 2020-12, so use Ajv's 2020 build. `format` needs `ajv-formats`.
+The schemas are JSON Schema 2020-12, so use Ajv's 2020 build. A `format` (a date's, from the basic catalog's
+sidecar) needs `ajv-formats`.
 
 ```ts
 import Ajv2020 from "ajv/dist/2020";

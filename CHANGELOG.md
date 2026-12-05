@@ -17,7 +17,9 @@ All notable changes to this project are documented in this file. The format foll
   pointers read the call's own literal args. `FunctionExtension` is exported, and the extension's schema has it.
 - **`BASIC_CATALOG_SIDECAR`**: a sidecar for A2UI's v1.0 basic catalog, also published as
   `@jwcarman/a2ui-surface-schema/sidecars/basic-v1_0.json`. It types `Text.text` as any scalar, `Icon.name` as an icon
-  name or `{svgPath}`, and `formatDate`'s `value` as a date or timestamp. `DateTimeInput.value` is what the picker writes, by its flags; `Slider.value` runs from `min` to `max`;
+  name or `{svgPath}`, and `formatDate`'s `value` as the timestamps it reads, or `""`. `DateTimeInput.value` is what the
+  picker writes, by its flags, including a combined picker's value with its date or time cleared; `Slider.value` runs
+  from `min` to `max`;
   `ChoicePicker.value` takes its options' values. Every example A2UI publishes with the catalog derives with it
   cleanly, and the tests check that.
 - **`when`** on an annotation or a field rule: ordered rules, each matching literal props by pointer, the first that
@@ -34,24 +36,46 @@ All notable changes to this project are documented in this file. The format foll
 - **Problems for input the renderer would refuse or never finish**, each a new `ProblemCode`: `invalidComponent` (a
   component without a string `id` and `component`), `duplicateId` (an id defined twice; the last definition is used,
   as the renderer's upsert does), `recursiveTemplate` (a template that repeats itself inside itself), `tooDeep` (more
-  than 100 levels of nesting, or a path more than 100 keys deep), `invalidCheck` (a check whose literal args aren't
-  what it takes: a `length` min that isn't a whole number, a `regex` pattern that isn't one) and `forbiddenKey` (a
-  path, event, context or field key of `__proto__`, `constructor` or `prototype`). Like every problem, they throw by
-  default.
+  than 100 levels of nesting, a path more than 100 keys deep, or templates that repeat components more than 100,000
+  times in all), `invalidCheck` (a check whose args the renderer refuses, so it always fails: a `length` with no bounds,
+  a `regex` pattern it won't run), `invalidExpression` (a `formatString` template the renderer can't read, an event
+  with no name, or a context key it refuses) and `forbiddenKey` (a path, event, context or field key of `__proto__`,
+  `constructor` or `prototype`). Like every problem, they throw by default.
+- **`formatString` templates are read**: each `${/path}` and `${call(...)}` inside one is walked, parsed as web_core
+  parses them. A path a template only shows holds anything, since the renderer turns it into text.
+- **Annotations are checked** against the extension's schema, in a sidecar and in a catalog alike: a piece it refuses
+  (a misspelled key, a `mode` of `edit`, a `type` of `5`) is left out and reported as an `invalidAnnotation` problem,
+  instead of mistyping a path or crashing the walk.
 
 ### Changed
 
-- **Breaking**: checks constrain `submit` and event contexts only, not `populate`. A form starts out unfilled, so an
-  empty field that a `length`, `regex` or `email` check would refuse is valid data to populate it with. Constraints
-  from an annotation's `constraints` still apply to all three.
+- **Breaking**: checks constrain `submit` and the contexts of the events their own component sends, not `populate`. A
+  form starts out unfilled, so an empty field that a `length`, `regex` or `email` check would refuse is valid data to
+  populate it with. A Button's `@checks` disable it until they pass, so its event's context is held to them; another
+  component's checks don't stop the event, so they don't apply to its context. Constraints from an annotation's
+  `constraints` still apply to all three.
 - **Breaking**: a pointer to a top-level prop the surface leaves out reaches the prop's catalog `default`, in
   `select`, `when` and `@prop` (and a call's args, against the function's). A component that omitted a defaulted
   prop used to fall to the annotation's `default` type; it now picks as the catalog's default says.
-- **Breaking**: checks say what the renderer's checks say. `required` refuses `null`, `""` and `[]` as well as a missing
-  value (`{ "not": { "enum": [null, "", []] } }`). `length` bounds an array's items as well as a string's characters
-  (`minItems` and `maxItems` beside `minLength` and `maxLength`, whichever the type leaves). `regex` adds
-  `maxLength: 4096`, the longest value the renderer tests, and a pattern longer than 256 characters is an
-  `invalidCheck` problem. A literal arg of the wrong kind (a `max` of `"9"`), which used to be skipped, is one too.
+- **Breaking**: checks say what the renderer's checks say, as web_core 0.17 runs them. `required` refuses `null`, `""`
+  and `[]` as well as a missing value (`{ "not": { "enum": [null, "", []] } }`). `email` is the renderer's own email
+  pattern, not `format: "email"`. `length` takes only a string (a list never passes it), `numeric` only a number, and
+  `email` and `regex` a string; that type holds whatever `and`, `or` or `not` surrounds the check, since the renderer
+  fails the whole rule when an argument fails. Every check fails on a missing value, so a path any check reads is
+  required in `submit`, not only one a `required` check names. `regex` adds `maxLength: 4096`, the longest value the
+  renderer tests, and a pattern the renderer won't run (longer than 256 characters, outside its dialect, or one its
+  safety rules call exponential) is an `invalidCheck` problem, as are `length` and `numeric` with neither bound and a
+  literal arg of the wrong kind (a `max` of `"9"`).
+- **Breaking**: `and`, `or` and `not` are read for each value they check: `or` is `anyOf`, `not` is `not`. A part
+  testing another path, or with bound args, allows anything. "Empty, or valid" (`or(not(required(x)), check(x))`)
+  accepts `null`, `""` and `[]` as well as a valid value.
+- **Breaking**: an event's context is typed as the renderer sends it. A bound key is required only when the sender's
+  own checks require it, since the renderer leaves out a value the data model doesn't have; a literal key is always
+  required. A list or object holding bindings is resolved (a missing value is `null` in a list), and a `@@x` key is
+  sent as `@x`. A path only an event sends is no longer required in `populate`.
+- **Breaking**: a `conflictingTypes` problem is reported once per path, naming the first five uses on each side.
+- An annotation without a `mode` keeps the walk's own reading: an input's `value` is `readWrite`, anything else
+  `read`. It used to make an input's `value` read-only.
 - **Breaking**: a path with a numeric key (`/rows/0/name`) types a list, as the renderer builds one, not an object with
   a `"0"` property. Another use of the same path as a map keeps it a map.
 
@@ -78,6 +102,16 @@ All notable changes to this project are documented in this file. The format foll
   index (`/rows/0/name`) doesn't.
 - A component the root doesn't reach is walked after the ones it does, and a template's item component is walked
   inside its template, whatever order the components come in.
+- A path by index into a list an annotation types (`/topics/0` beside a ChoicePicker's `/topics`) types its items; it
+  was a `conflictingTypes` problem. Fields of its items read before the list (`/topics/0/name`) are reported once, at
+  `/topics/*`; the list was reported again at `/topics`.
+- A path with a literal `*` key (`/a/*/b`) is a property named `*`, as the renderer reads it, not an array's items. A
+  template over a path with an escaped key (`/a~1b`) keeps the key whole in its items' paths.
+- Templates that branch into the same components no longer take exponential time: the walk stops at 100,000
+  component visits, with a `tooDeep` problem. One event sent from thousands of components derives in linear time.
+- A catalog whose references lead back to themselves, a component or function defined as something other than a
+  schema, a catalog without components, components that aren't a list, and a sidecar that isn't one no longer crash
+  the walk.
 
 ## [0.3.0] - 2026-12-04
 

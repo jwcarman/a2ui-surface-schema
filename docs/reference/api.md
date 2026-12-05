@@ -73,7 +73,7 @@ type ProblemCode =
   | "conflictingTypes" | "unknownComponent" | "missingChild" | "undeclaredProp" | "unexpectedBinding"
   | "outsideTemplate" | "emptyPath" | "unknownFunction" | "unknownValueType" | "sidecarMismatch"
   | "eventContextsDiffer" | "templatePathMismatch" | "invalidAnnotation" | "invalidComponent" | "duplicateId"
-  | "recursiveTemplate" | "tooDeep" | "invalidCheck" | "forbiddenKey";
+  | "recursiveTemplate" | "tooDeep" | "invalidCheck" | "forbiddenKey" | "invalidExpression";
 ```
 
 [Unexpected Input](../guides/problems.md) says what each code means.

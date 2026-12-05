@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://jwcarman.github.io/a2ui-surface-schema/">
+    <img src="https://jwcarman.github.io/a2ui-surface-schema/assets/favicon.svg" alt="a2ui-surface-schema logo" width="160">
+  </a>
+</p>
+
 # a2ui-surface-schema
 
 [![npm](https://img.shields.io/npm/v/@jwcarman/a2ui-surface-schema)](https://www.npmjs.com/package/@jwcarman/a2ui-surface-schema)
@@ -20,11 +26,12 @@ the data model have? You get three kinds of JSON Schema:
 
 - **populate**: every path the surface binds. A path a component shows is required; a path only an input edits is
   optional, since the renderer creates it.
-- **submit**: only the paths the user edits, as they stand when the user acts. A path a `required` check names is
-  required, and checks become constraints here (not in populate, since a form starts out unfilled).
-- **events**: one per event name, for the context the renderer sends back when the user acts. Each has exactly the
-  context's keys: a bound value typed as the surface's data types it, a literal as that exact value, a function
-  call by its declared return type. A name sent from two places with different contexts accepts either, but a
+- **submit**: only the paths the user edits, as they stand when the user acts. A path a check reads is required, and
+  checks become constraints here, as the renderer runs them (not in populate, since a form starts out unfilled).
+- **events**: one per event name, for the context the renderer sends back when the user acts. Each has the context's
+  keys and no others: a bound value typed as the surface's data types it and held to the sending component's own
+  checks, a literal as that exact value, a function call by its declared return type. The renderer leaves out a value
+  the data model doesn't have, so a bound key is required only when the sender's checks require it. A name sent from two places with different contexts accepts either, but a
   handler takes one shape, so contexts of different keys or types are a problem (`eventContextsDiffer`).
 
 Use them to validate what flows through a surface on your server: the agent's `updateDataModel` payloads going in
@@ -58,7 +65,7 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 
 | Code | Found |
 | --- | --- |
-| `conflictingTypes` | one path used as two types no value has (a string here, a boolean there) |
+| `conflictingTypes` | one path used as two types no value has (a string here, a boolean there); once per path |
 | `unknownComponent` | a component the catalog doesn't define |
 | `missingChild` | a child id the surface doesn't define |
 | `undeclaredProp` | a prop the component's schema doesn't declare |
@@ -70,12 +77,13 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 | `sidecarMismatch` | a sidecar for a different catalog |
 | `eventContextsDiffer` | one event name sent with contexts of different keys or types |
 | `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
-| `invalidAnnotation` | an annotation that says one thing two ways (`when` and `select`) |
-| `invalidComponent` | an entry in the components list that isn't an object with a string `id` and `component` |
+| `invalidAnnotation` | an annotation or sidecar piece the extension's schema refuses, or one that says one thing two ways (`when` and `select`) |
+| `invalidComponent` | components that aren't a list, or an entry in it that isn't an object with a string `id` and `component` |
 | `duplicateId` | two components with one id |
 | `recursiveTemplate` | a template that repeats a component inside itself |
-| `tooDeep` | components, values or calls nested more than 100 deep, or a path of more than 100 keys |
-| `invalidCheck` | a check whose arguments can't be read: a pattern that isn't a regular expression, a bad length |
+| `tooDeep` | components, values or calls nested more than 100 deep, a path of more than 100 keys, or templates that repeat components more than 100,000 times in all |
+| `invalidCheck` | a check whose arguments the renderer refuses, so it always fails: a pattern it won't run, a `length` with no bounds |
+| `invalidExpression` | a `formatString` template the renderer can't read, an event with no name, or a context key it refuses (`@x`) |
 | `forbiddenKey` | `__proto__`, `constructor` or `prototype` as a path's key, a field's name, an event's name or a context's key |
 
 To decide for yourself, pass `{ problems: "collect" }`: nothing is thrown, `problems` comes back beside schemas made
@@ -107,6 +115,7 @@ Each bound path is typed by the strongest source that says anything about it:
    | `ChildList` template `{componentId, path}` | an array; the template's relative paths type its items |
 
    An input's `value` (a component that takes `@checks`) is taken as edited by the user; everything else as shown.
+   An annotation without a `mode` keeps this reading.
 
    A catalog serialized from code (web_core's `Catalog.toJson`, as a2ui-chakra's is) writes a bindable prop as
    `anyOf: [<literal type>, DataBinding, FunctionCall]`; the literal type is what the path holds. A `oneOf` reads the
@@ -115,16 +124,17 @@ Each bound path is typed by the strongest source that says anything about it:
 4. **Anything else** stays `{}` and is listed in `unresolved`.
 
 Wherever the type comes from, function calls are typed by their catalog definitions (the path passed to
-`formatCurrency`'s `value` is a number), an event's context requires the paths it reads, and the standard checks add
-constraints:
+`formatCurrency`'s `value` is a number), a `formatString` template's paths and calls are walked, and the standard
+checks add constraints as web_core runs them. Each makes the path it checks required in `submit`; `and`, `or` and
+`not` are read for one value at a time:
 
 | Check | JSON Schema |
 | --- | --- |
-| `required` | the key is required in `submit` |
-| `email` | `format: "email"` |
-| `length` | `minLength`, `maxLength` |
-| `numeric` | `minimum`, `maximum` |
-| `regex` | `pattern` |
+| `required` | not `null`, `""` or `[]` |
+| `email` | a string matching the renderer's email pattern |
+| `length` | a string, with `minLength`, `maxLength` |
+| `numeric` | a number, with `minimum`, `maximum` |
+| `regex` | a string, with `pattern`, in the renderer's regular expression dialect and safety rules |
 
 So annotations aren't needed for the walk to work. They tighten it: a date instead of a string, money instead of
 anything, the fields of a table's rows, and which paths an input edits.

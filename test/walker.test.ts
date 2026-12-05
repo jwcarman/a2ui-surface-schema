@@ -259,11 +259,13 @@ describe("checks", () => {
         message: "i's length check has min and max that aren't whole numbers of 0 or more.",
       },
     ]);
-    expect(result.submit.properties).toEqual({ v: { type: "string", minLength: 2 }, w: { type: "string" } });
-    expect(result.submit.required).toBeUndefined();
+    // An or of one check is that check; an and holds each of its parts.
+    expect(result.submit.properties).toEqual({ v: { type: "string", minLength: 2, maxLength: 1 }, w: { type: "string" } });
+    // A check runs only on a value that's there.
+    expect(result.submit.required).toEqual(["v"]);
   });
 
-  it("read an optional field's checks, or(not(required(x)), check(x)), as the check", () => {
+  it("read an optional field's checks, or(not(required(x)), check(x)), as empty or valid", () => {
     const v = { "@path": "/v" };
     const empty = (value: unknown) => ({ "@call": "not", args: { value: { "@call": "required", args: { value } } } });
     const min = (value: unknown, n: number) => ({ "@call": "length", args: { value, min: n } });
@@ -291,18 +293,23 @@ describe("checks", () => {
         ],
       },
     ]);
+    const empty_ = { enum: [null, "", []] };
     expect(result.problems).toEqual([]);
+    // The field must be there, as the check needs a value to run on: empty, or valid.
     expect(result.submit.properties).toEqual({
-      v: { type: "string", minLength: 2 },
+      v: { type: "string", anyOf: [empty_, { minLength: 2 }] },
+      // A check of another path says nothing of this one.
       w: { type: "string" },
-      x: { type: "string" },
+      x: { type: "string", anyOf: [{ minLength: 4 }, empty_] },
+      // An or with true in it always holds.
       y: { type: "string" },
-      z: { type: "string" },
+      // What can't be read (a call missing its arguments, an and with no values) says nothing.
+      z: { type: "string", anyOf: [{ not: { minLength: 1 } }, { minLength: 6 }], minLength: 7 },
     });
-    expect(result.submit.required).toBeUndefined();
+    expect(result.submit.required).toEqual(["v", "w", "x", "y", "z"]);
   });
 
-  it("walk a check's other arguments and bind its condition as a boolean", () => {
+  it("walk a check's other arguments and bind its condition as a boolean or a validation result", () => {
     const result = run([
       {
         id: "i",
@@ -317,7 +324,12 @@ describe("checks", () => {
     expect(result.problems).toEqual([
       { code: "unexpectedBinding", component: "i", message: "i binds a value the catalog says must be written literally." },
     ]);
-    expect(result.populate.properties).toEqual({ v: { type: "string" }, ok: { type: "boolean" } });
+    const result_ = {
+      type: "object",
+      properties: { valid: { type: "boolean" }, message: { type: "string" } },
+      required: ["valid"],
+    };
+    expect(result.populate.properties).toEqual({ v: { type: "string" }, ok: { anyOf: [{ type: "boolean" }, result_] } });
   });
 });
 
@@ -357,7 +369,8 @@ describe("events", () => {
         l: { const: "literal" },
         p: { type: "string" },
       },
-      required: ["s", "n", "t", "a", "o", "v", "u", "l", "p"],
+      // A call or a path with nothing to give is left out; only the literal is always there.
+      required: ["l"],
       additionalProperties: false,
     });
     expect(result.problems).toEqual([
@@ -809,8 +822,8 @@ describe("maps and select fallbacks", () => {
       { problems: "collect" },
     );
     expect(conflict.problems.map((problem) => problem.message)).toEqual([
+      // Once per path, however many uses conflict.
       "/s is used as a map (c.data) and as an array (col); keeping the first.",
-      "/s is used as a map (c.data, col) and as an array (t); keeping the first.",
     ]);
     const arrayFirst = surfaceSchema(
       { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
@@ -889,7 +902,7 @@ describe("maps and select fallbacks", () => {
     );
     expect(result.problems).toEqual([]);
     expect((result.events.go as { properties: object }).properties).toEqual({
-      e: { type: "object", properties: { x: { type: "string" } }, required: ["x"] },
+      e: { type: "object", properties: { x: { type: "string" } } },
     });
   });
 });

@@ -12,7 +12,8 @@ What the data model must hold for the surface to render completely. Use it to ch
 - Every bound path is there.
 - A key is **required** when something shows it and nothing edits it, or when it holds such a thing. A path that only
   inputs edit is optional: the renderer creates it as the user types.
-- A path an event reads is required, whatever its type, since the event can't be sent without it.
+- A path only an event sends is optional: the renderer leaves a value the data model doesn't have out of the
+  context.
 - A template's list is required, even when its items bind nothing.
 - An index in a path (`/items/0/name`) reads a list, as the renderer builds one for it. Only that item is known to
   hold `name`, so the list's other items needn't; a template over the same list can still require it.
@@ -26,31 +27,41 @@ What the data model must hold for the surface to render completely. Use it to ch
 What the paths the user edits hold when they act. Use it to check a whole form's values on the server.
 
 - Only paths some input edits are here, with the objects and arrays that hold them.
-- A key is **required** when a `required` check names it, or when it holds such a key.
-- Checks become JSON Schema keywords, as A2UI's validators read them: `required` turns away `null`, `""` and `[]`,
-  `email` is `format: "email"`, `length` is `minLength`/`maxLength` (`minItems`/`maxItems` for a list), `numeric` is
-  `minimum`/`maximum`, `regex` is `pattern` (on at most 4096 characters). See
-  [Checks](type-sources.md#checks). Inside an `and`, each part applies; `or` and `not` add nothing, since
-  JSON Schema can't say them about one value without losing the others.
-- One `or` is read: `or(not(required(x)), check(x))`, "empty, or valid", is how an optional field keeps its check
-  without blocking an empty value. It becomes the check's keyword, which JSON Schema also applies only when `x` is
-  there.
+- A key is **required** when a check reads it, or when it holds such a key: every check fails on a value that isn't
+  there, as the renderer runs them.
+- Checks become JSON Schema keywords, as web_core runs them: `required` turns away `null`, `""` and `[]`; `email` is
+  the renderer's own email pattern; `length` is `minLength`/`maxLength`; `numeric` is `minimum`/`maximum`; `regex` is
+  `pattern`, on at most 4096 characters. See [Checks](type-sources.md#checks).
+- A check also needs the value it takes: `email`, `regex` and `length` a string, `numeric` a number. The renderer
+  fails the whole rule when an argument fails, even inside an `or` or a `not`, so that type holds whatever the logic
+  around the check.
+- `and`, `or` and `not` are read for one value at a time: `and` is every part, `or` is `anyOf`, `not` is `not`.
+  `or(not(required(x)), check(x))`, "empty, or valid", is how an optional field keeps its check without blocking an
+  empty value: `x` is one of `null`, `""` and `[]`, or passes the check. A part that tests another path, or whose
+  arguments are bound and only known when it runs, could go either way, so it allows anything here: `or(required(a),
+  required(b))` asks nothing more of either.
 
 ## Events
 
 One schema per event name, for the `context` the renderer sends when the user acts. Use it to check each action that
 comes back.
 
-- The schema has exactly the context's keys (`additionalProperties: false`), all required.
+- The schema has the context's keys and no others (`additionalProperties: false`). The renderer leaves out a value
+  the data model doesn't have, so a bound key is required only when the sender's own checks require it; a literal is
+  always sent, so it's required.
 - A bound value is typed by everything the surface does with that path, so `{"@path": "/contact/name"}` is a string
   when a text field edits it.
-- A bound value carries its checks, since the event is sent when the user acts: a `length` check on the name
-  gives the context's `name` its `maxLength`.
-- A literal is that exact value (`const`).
+- A bound value carries the sending component's own checks: a Button's `@checks` disable it until they pass, so a
+  `length` check on the Save button gives the context's `name` its `maxLength`. Another component's checks don't stop
+  the event, so they don't apply here; they hold in submit.
+- A literal is that exact value (`const`). A list or an object holding bindings is resolved as the renderer resolves
+  it: each binding typed, a missing value left out of an object and sent as `null` in a list, and a key written
+  `@@x` sent as `@x`. A key starting with one `@` that isn't `@path` or `@call` makes the renderer refuse the event:
+  an `invalidExpression` problem.
 - A function call is typed by its catalog definition's `returnType` (`string`, `number`, `boolean`, `array` or
   `object`). `@index` is a non-negative integer.
 - An event name sent from two places with different contexts gets `anyOf` of both. The same context sent twice is one
-  schema.
+  schema. An event with no name is refused by the renderer: an `invalidExpression` problem.
 - A handler takes one shape of context, so contexts of different keys, or a key holding different types, are an
   `eventContextsDiffer` problem. Contexts that differ only in their literal values (`{ "page": 1 }` and
   `{ "page": 2 }`) are one shape, and so are an untyped value and a typed one, or an integer and a number.

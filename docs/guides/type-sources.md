@@ -33,7 +33,7 @@ Every component also takes A2UI's common props: `@accessibility.label` and `.des
 `.hidden` binds a boolean.
 
 A component that takes `@checks` (it includes `Checkable`) is an input: its `value` prop is taken as **edited by the
-user**. Every other binding is taken as **shown**.
+user**. Every other binding is taken as **shown**. An annotation without a `mode` keeps this reading.
 
 Local references (`#/$defs/...`) and `allOf` parts are followed. A catalog serialized from code (web_core's
 `Catalog.toJson`) writes a bindable prop as `anyOf: [<literal type>, DataBinding, FunctionCall]`; the literal type is
@@ -52,30 +52,51 @@ annotation on the function's `args` pins it down; see [Function arguments](value
 
 ## Checks
 
-The standard checks name the path they check in their `value` argument, and add constraints to it in submit and in
-events, not in populate (a field starts out unfilled):
+The standard checks name the path they check in their `value` argument, and add constraints to it in submit, and in
+the events of the component that holds them; not in populate, since a field starts out unfilled. Each is read as
+A2UI's own validators (web_core's) run it:
 
 | Check | JSON Schema |
 | --- | --- |
-| `required` | the key is required in submit, and isn't `null`, `""` or `[]` (`not: { enum: [null, "", []] }`) |
-| `email` | `format: "email"` |
-| `length` | `minLength`, `maxLength` for a string, `minItems`, `maxItems` for a list (both when the type isn't known) |
-| `numeric` | `minimum`, `maximum` |
-| `regex` | `pattern`, with `maxLength: 4096` |
+| `required` | not `null`, `""` or `[]` (`not: { enum: [null, "", []] }`) |
+| `email` | a string matching the renderer's email pattern, `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` |
+| `length` | a string, with `minLength` and `maxLength` |
+| `numeric` | a number, with `minimum` and `maximum` |
+| `regex` | a string, with `pattern` and `maxLength: 4096` |
 
-Each reads its arguments as A2UI's own validators (web_core's) do: `required` turns away an empty value, not only a
-missing one; `length` counts a list's items as well as a string's characters; and `regex` reads its pattern with the
-`u` flag and doesn't match a value over 4096 characters. An argument the check can't be read from is an `invalidCheck`
-problem, and the check adds nothing: a pattern that isn't a regular expression or is longer than 256 characters (the
-renderer's limit), or a length that isn't a whole number of 0 or more. A bound argument (`"min": {"@path": ...}`) isn't
-known until the user acts, so it adds nothing either.
+Every check fails on a value that isn't there, so the path it checks is required in submit. The renderer fails a whole
+rule when one of its checks can't take its argument, even inside an `or` or a `not`: `length` takes only a string (a
+list never passes it), `numeric` only a number. So the type a check takes holds on its path whatever the logic around
+it. `length` counts a string's UTF-16 units where JSON Schema counts characters; they differ only for characters past
+U+FFFF, such as emoji.
 
-A check's `condition` bound straight to a path (`{"@path": "/form/valid"}`) makes that path a boolean.
+A check whose own arguments the renderer refuses fails every time; that's an `invalidCheck` problem, and the check adds
+no constraint:
 
-A `pattern` comes from the surface, so an agent can write one that takes a backtracking regex engine exponential time
-(`^(a+)+$`). The renderer refuses such patterns, but a validator on your server runs whatever the schema holds. When
-patterns come from an agent, give your validator a linear-time regex engine: Ajv takes one as its `code.regExp`
-option (`new Ajv({ code: { regExp: re2 } })`, with the `re2` package).
+- `length` or `numeric` with neither a `min` nor a `max`, or bounds that aren't finite numbers (for `length`, whole
+  numbers of 0 or more);
+- `regex` with no pattern, or one that isn't a literal string;
+- a pattern longer than 256 characters, one outside the renderer's regular expression dialect (a backreference
+  `\1`, a lookbehind, a named group, `\p{...}`), one that could take exponential time (a repeat inside a repeat,
+  `^(a+)+$`; repeated branches that start alike, `(a|ab)*`; repeats that match the same characters, `a*a*`). These
+  are the renderer's own rules, read the way web_core reads them.
+
+A bound argument (`"min": {"@path": ...}`) isn't known until the check runs, so it adds no constraint either.
+
+A check's `condition` bound straight to a path (`{"@path": "/form/valid"}`) makes that path what the spec says a
+condition is: a boolean, or a validation result `{ "valid": boolean, "message"?: string }`.
+
+The walk refuses the patterns the renderer refuses, but those rules catch the usual exponential shapes, not every slow
+one, and a validator on your server runs whatever the schema holds. When patterns come from an agent, give your
+validator a linear-time regex engine: Ajv takes one as its `code.regExp` option
+(`new Ajv({ code: { regExp: re2 } })`, with the `re2` package).
+
+## formatString
+
+A `formatString` call's template is read as the renderer reads it: each `${/path}` and each `${call(...)}` inside it
+is walked like any other binding or call. Anything a template shows is turned into text, so a path it shows holds
+anything (and is listed in `unresolved` unless something else types it). A template the renderer can't read (an
+unclosed `${`, a call it can't parse, more than its limits of length or depth) is an `invalidExpression` problem.
 
 ## Sidecars
 
@@ -97,7 +118,8 @@ surfaceSchema(catalog, components, { sidecar });
 ```
 
 A sidecar is used only when its `catalogId` matches the catalog's; otherwise it's ignored and a `sidecarMismatch`
-problem is reported. Where the catalog annotates a prop (or a function's arg) too, the catalog's annotation wins.
+problem is reported. A sidecar, or an annotation in a catalog, is read as the extension's schema reads it: a piece the
+schema refuses (a misspelled key, a `mode` of `edit`) is left out and reported as an `invalidAnnotation` problem. Where the catalog annotates a prop (or a function's arg) too, the catalog's annotation wins.
 
 For A2UI's basic catalog, this package ships a sidecar: `BASIC_CATALOG_SIDECAR`. See
 [The Basic Catalog](basic-catalog.md). The catalog's value types

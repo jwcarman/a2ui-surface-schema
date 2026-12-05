@@ -54,6 +54,14 @@
       "id": "save",
       "component": "Button",
       "child": "saveLabel",
+      "@checks": [
+        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/id" } } }, "message": "No contact" },
+        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } }, "message": "Required" },
+        {
+          "condition": { "@call": "length", "args": { "value": { "@path": "/contact/name" }, "max": 80 } },
+          "message": "At most 80 characters"
+        }
+      ],
       "action": {
         "event": {
           "name": "saveContact",

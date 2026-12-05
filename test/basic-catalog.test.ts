@@ -61,20 +61,30 @@ const examples = readdirSync(`${basic}examples`)
     return { file, components, data: dataModel(messages) };
   });
 
+// Paths shown only inside a formatString template: the renderer shows any value there as text, so nothing types them.
+const INTERPOLATED: Record<string, string[]> = {
+  "financial-data-grid.json": ["/assets/*/change"],
+  "flight-status.json": ["/origin", "/destination"],
+  "stats-card.json": ["/trendPercent"],
+  "step-counter.json": ["/progress", "/distance"],
+  "weather-current.json": ["/tempHigh", "/tempLow", "/location", "/forecast/*/temp"],
+  "workout-summary.json": ["/distance"],
+};
+
 describe("the basic catalog's examples", () => {
   it("are all found", () => {
     expect(examples.length).toBeGreaterThanOrEqual(43);
   });
 
-  describe.each(examples)("$file", ({ components, data }) => {
+  describe.each(examples)("$file", ({ file, components, data }) => {
     const derived = surfaceSchema(catalog, components, { sidecar, problems: "collect" });
 
     it("has no problems", () => {
       expect(derived.problems).toEqual([]);
     });
 
-    it("leaves nothing unresolved", () => {
-      expect(derived.unresolved).toEqual([]);
+    it("leaves nothing unresolved but what a template shows as text", () => {
+      expect(derived.unresolved).toEqual(INTERPOLATED[file] ?? []);
     });
 
     it.runIf(data !== undefined)("populates with data that passes the populate schema", () => {

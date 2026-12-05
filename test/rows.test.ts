@@ -241,7 +241,8 @@ describe("a template repeated over another prop's records", () => {
       ...header,
       type: "object",
       properties: { firstName: { type: "string" }, row: { type: "integer", minimum: 0 } },
-      required: ["firstName", "row"],
+      // A row's index is always there; a field the data lacks is left out.
+      required: ["row"],
       additionalProperties: false,
     });
     expect(result.populate.properties).toEqual({
@@ -284,6 +285,19 @@ describe("a template repeated over another prop's records", () => {
     expect(run(plain("/people")).problems).toEqual([]);
     expect(run(plain("/folks")).problems.map((problem) => problem.message)).toEqual([
       'root repeats rowActions over "/folks", but its rows are at "/people"; write "path": "/people".',
+    ]);
+  });
+
+  it("is reported apart from a conflict at the same path", () => {
+    const result = run([
+      { id: "root", component: "Column", children: ["table", "count"] },
+      { id: "table", component: "PlainTable", rows: { "@path": "/people" }, rowActions: { componentId: "hello", path: "/folks" } },
+      hello,
+      { id: "count", component: "Display", count: { "@path": "/folks" } },
+    ]);
+    expect(result.problems.map((problem) => problem.message)).toEqual([
+      'table repeats rowActions over "/folks", but its rows are at "/people"; write "path": "/people".',
+      '/folks is used as an array (table, hello) and as {"type":"number"} (count); keeping the first.',
     ]);
   });
 

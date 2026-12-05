@@ -2,8 +2,13 @@
 // `{"@path"}` binding, and types it: from the component's `valueSchema` annotation when there is one, else from the
 // A2UI common type its prop is declared with (DynamicString is a string, DynamicNumber a number, ...). Function calls
 // are typed by their catalog definitions, and `@checks` add constraints (required, email, length, numeric, regex).
-import { matchAll, pathKeys, valueAt } from "./pointer.js";
-import { arrayNode, insert, leaf, lookup, objectNode, populateSchema, submitSchema, unresolvedPaths } from "./tree.js";
+import { checkedCatalog, checkedComponent, checkedFunction, checkedSidecar } from "./annotations.js";
+import { parseTemplate } from "./expression.js";
+import { refusal } from "./regex.js";
+import { baseOf, matchAll, pathKeys, pointerOf, valueAt } from "./pointer.js";
+import { arrayNode, checkedFor, eventSchema, insert, leaf, lookup, mergeConstraints, objectNode } from "./tree.js";
+import { populateSchema } from "./tree.js";
+import { submitSchema, unresolvedPaths } from "./tree.js";
 import type { Node, ObjectNode } from "./tree.js";
 import { SurfaceSchemaError } from "./types.js";
 import type {
@@ -39,10 +44,16 @@ const isScalar = (value: unknown): value is string | number | boolean =>
 
 /** A record's own entry: names come from the surface, so `constructor` must not find Object's. */
 const ownEntry = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
-  record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
+  typeof record === "object" && record !== null && Object.hasOwn(record, key) ? record[key] : undefined;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+/** The valueSchema annotation a catalog, component or function holds in its metadata, if any. */
+function extensionOf(holder: unknown): unknown {
+  const metadata = isObject(holder) ? holder.metadata : undefined;
+  const extensions = isObject(metadata) ? metadata.extensions : undefined;
+  return isObject(extensions) ? ownEntry(extensions, "com_jwcarman_valueSchema") : undefined;
+}
 const isBinding = (value: unknown): value is { "@path": string } =>
   isObject(value) && typeof value["@path"] === "string";
 const isCall = (value: unknown): value is { "@call": string; args?: Json } =>
@@ -100,7 +111,16 @@ function typeOnly(schema: JsonSchema): JsonSchema {
 }
 
 /** One value of an event's context, as the walk found it; bindings are typed once every use is known. */
-type ContextValue = { keys: string[] } | { schema: JsonSchema };
+/**
+ * One value of an event's context, as the renderer resolves it: a path it reads (left out when the data has none), a
+ * call's return (left out when it returns nothing), a literal sent as it is, or a literal object or array with paths or
+ * calls inside, each resolved in its place.
+ */
+type ContextValue =
+  | { keys: string[] }
+  | { schema: JsonSchema; sent: boolean }
+  | { object: Record<string, ContextValue> }
+  | { array: ContextValue[] };
 
 interface SentEvent {
   name: string;
@@ -144,50 +164,103 @@ const typeText = (types: Set<string>): string => (types.size === 0 ? "any" : [..
 const shapeText = (shape: Shaped): string =>
   shape.size === 0 ? "{}" : `{ ${[...shape].map(([key, types]) => `${key}: ${typeText(types)}`).join(", ")} }`;
 
-/** The JSON Schema keywords two bound arguments give, where each is a number: each bound to every keyword named. */
-function bounds(args: Json, min: string[], max: string[]): JsonSchema {
-  const out: JsonSchema = {};
-  for (const keyword of min) if (typeof args.min === "number") out[keyword] = args.min;
-  for (const keyword of max) if (typeof args.max === "number") out[keyword] = args.max;
-  return out;
-}
-
-/** The longest pattern the renderer takes, and the longest value it matches one against (web_core's limits). */
-const MAX_PATTERN = 256;
+/** The longest value the renderer matches a pattern against, in code points (web_core's limit). */
 const MAX_MATCHED = 4096;
 
-/** A regex check's constraints, as the renderer reads the pattern (with the `u` flag); a message if it can't. */
-function regex(args: Json): JsonSchema | string {
-  // A bound pattern isn't known until the user acts, so there's nothing to constrain; nor is there with none.
-  if (args.pattern === undefined || isDynamic(args.pattern)) return {};
-  if (typeof args.pattern !== "string") return "a pattern that isn't a string";
-  if ([...args.pattern].length > MAX_PATTERN) return `a pattern longer than ${MAX_PATTERN} characters`;
-  try {
-    new RegExp(args.pattern, "u");
-  } catch {
-    return `a pattern that isn't a regular expression: "${args.pattern}"`;
-  }
-  return { pattern: args.pattern, maxLength: MAX_MATCHED };
+/** The renderer's own email test (web_core's validateEmail), not JSON Schema's `email` format. */
+const EMAIL = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$";
+
+/** What a check says of its value: `exact` unless an argument is bound, and so not known until the user acts. */
+interface Tested {
+  schema: JsonSchema;
+  exact: boolean;
 }
 
-/** A length bound: left out, bound (known only when the user acts), or a whole number of 0 or more. */
-const isCount = (value: unknown): boolean =>
-  value === undefined || isDynamic(value) || (Number.isInteger(value) && Number(value) >= 0);
+const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
+
+/** A check's two bounds, each the keyword named: one at least is needed; a bound one says nothing yet. */
+function bounds(args: Json, min: string, max: string, whole: boolean): Tested | string {
+  if (args.min === undefined && args.max === undefined) return "neither a min nor a max";
+  const usable = (bound: unknown) =>
+    bound === undefined || isDynamic(bound) || (isFiniteNumber(bound) && (!whole || (Number.isInteger(bound) && bound >= 0)));
+  if (!usable(args.min) || !usable(args.max)) {
+    return whole ? "min and max that aren't whole numbers of 0 or more" : "min and max that aren't numbers";
+  }
+  const schema: JsonSchema = {};
+  if (typeof args.min === "number") schema[min] = args.min;
+  if (typeof args.max === "number") schema[max] = args.max;
+  return { schema, exact: !isDynamic(args.min) && !isDynamic(args.max) };
+}
+
+/** A regex check's pattern, as the renderer reads it; a message saying why the renderer refuses it. */
+function regex(args: Json): Tested | string {
+  if (isDynamic(args.pattern)) return { schema: {}, exact: false };
+  if (args.pattern === undefined) return "no pattern";
+  if (typeof args.pattern !== "string") return "a pattern that isn't a string";
+  return refusal(args.pattern) ?? { schema: { pattern: args.pattern, maxLength: MAX_MATCHED }, exact: true };
+}
 
 /**
- * The standard checks, as the constraints each puts on the value it checks, as web_core's validators read them; a
- * message saying what's wrong with the arguments when they can't be one.
+ * The standard checks, as web_core runs them: the type a value needs for the check to run at all (one that is missing
+ * or another type fails it, whatever the logic around it), and what it then tests. A message says what's wrong with
+ * the arguments, when the renderer would refuse them.
  */
-const CHECKS: Record<string, (args: Json) => JsonSchema | string> = {
-  required: () => ({ not: { enum: [null, "", []] } }),
-  email: () => ({ format: "email" }),
-  regex,
-  // A length counts a string's characters or a list's items.
-  length: (args) =>
-    isCount(args.min) && isCount(args.max)
-      ? bounds(args, ["minLength", "minItems"], ["maxLength", "maxItems"])
-      : "min and max that aren't whole numbers of 0 or more",
-  numeric: (args) => bounds(args, ["minimum"], ["maximum"]),
+const CHECKS: Record<string, { type?: string; test: (args: Json) => Tested | string }> = {
+  required: { test: () => ({ schema: { not: { enum: [null, "", []] } }, exact: true }) },
+  email: { type: "string", test: () => ({ schema: { pattern: EMAIL }, exact: true }) },
+  regex: { type: "string", test: regex },
+  // The renderer counts UTF-16 units, where JSON Schema counts code points: they differ only past U+FFFF.
+  length: { type: "string", test: (args) => bounds(args, "minLength", "maxLength", true) },
+  numeric: { type: "number", test: (args) => bounds(args, "minimum", "maximum", false) },
+};
+
+/** A schema nothing passes. */
+const NOTHING: JsonSchema = { not: {} };
+const isAnything = (schema: JsonSchema): boolean => Object.keys(schema).length === 0;
+// A `not: {}` never stands beside another keyword: allOf turns any part that holds it into NOTHING itself.
+const isNothing = (schema: JsonSchema): boolean => isObject(schema.not) && isAnything(schema.not);
+
+function allOf(parts: JsonSchema[]): JsonSchema {
+  if (parts.some(isNothing)) return NOTHING;
+  // Each part holds: a bound the tighter of two, any other keyword both (allOf).
+  return parts.reduce(mergeConstraints, {});
+}
+
+function anyOf(parts: JsonSchema[]): JsonSchema {
+  if (parts.some(isAnything)) return {};
+  const kept = parts.filter((part) => !isNothing(part));
+  return kept.length === 0 ? NOTHING : kept.length === 1 ? (kept[0] as JsonSchema) : { anyOf: kept };
+}
+
+/** Not this schema: `{}` and NOTHING swap, as any other lone `not` unwraps. */
+function negate(schema: JsonSchema): JsonSchema {
+  if (Object.keys(schema).length === 1 && isObject(schema.not)) return schema.not;
+  return { not: schema };
+}
+
+/**
+ * Whether the renderer resolves the paths, calls and `@` keys inside a literal in an event's context, rather than
+ * sending it as it is. Too deep to read safely past the walk's limit.
+ */
+function resolvable(value: unknown): boolean | "tooDeep" {
+  let found = false;
+  const stack: [unknown, number][] = [[value, 0]];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const [item, depth] = next;
+    if (typeof item !== "object" || item === null) continue;
+    if (depth > MAX_DEPTH) return "tooDeep";
+    if (!Array.isArray(item) && Object.keys(item).some((key) => key.startsWith("@"))) found = true;
+    for (const inner of Object.values(item)) stack.push([inner, depth + 1]);
+  }
+  return found;
+}
+
+/** A bound check condition: a boolean, or a validation result (`{ "valid": false, "message": "Taken" }`). */
+const CONDITION: JsonSchema = {
+  anyOf: [
+    { type: "boolean" },
+    { type: "object", properties: { valid: { type: "boolean" }, message: { type: "string" } }, required: ["valid"] },
+  ],
 };
 
 /** What a function's declared `returnType` gives a context value. */
@@ -224,6 +297,10 @@ const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
 /** How deep the walk goes: components, values and calls nested in each other, and the keys of a path. */
 const MAX_DEPTH = 100;
+/** The most different contexts one event's problem lists. */
+const MAX_SHAPES = 5;
+/** The most component visits one walk makes. Internal (the package doesn't export it), so a test can lower it. */
+export const LIMITS = { visits: 100_000 };
 
 /** A component as the surface must give it; anything else in the list is a problem. */
 const isComponent = (value: unknown): value is SurfaceComponent =>
@@ -249,6 +326,10 @@ class Walk {
   readonly resolve: Resolve;
   readonly #catalog: CatalogDocument;
   readonly #sidecar: Options["sidecar"];
+  /** Each component's and function's own annotation, as far as the extension's schema reads it. */
+  readonly #annotations = new Map<string, ComponentExtension & FunctionExtension>();
+  /** The referenced schemas being read, so a reference that leads back to itself ends. */
+  readonly #following = new Set<JsonSchema>();
   readonly #byId = new Map<string, SurfaceComponent>();
   /** The ids visited at each base: a template's component is visited once per template it repeats in. */
   readonly #visited = new Map<string, Set<string>>();
@@ -261,17 +342,25 @@ class Walk {
   #depth = 0;
   /** Whether the walk has reported going too deep: it says so once. */
   #tooDeep = false;
+  /** How many more components the walk visits: templates that branch into the same components multiply the work. */
+  #budget = LIMITS.visits;
+  /** Whether the walk has reported running out of visits. */
+  #stopped = false;
 
   constructor(catalog: CatalogDocument, components: unknown[], options: Options) {
     this.#catalog = catalog;
-    this.#sidecar = options.sidecar?.catalogId === catalog.catalogId ? options.sidecar : undefined;
-    if (options.sidecar !== undefined && this.#sidecar === undefined) {
+    const sidecar = options.sidecar === undefined ? undefined : checkedSidecar(options.sidecar, this.misread);
+    this.#sidecar = sidecar?.catalogId === catalog.catalogId ? sidecar : undefined;
+    if (sidecar !== undefined && this.#sidecar === undefined) {
       this.problems.push({
         code: "sidecarMismatch",
-        message: `The sidecar is for ${options.sidecar.catalogId}, not ${catalog.catalogId}; it was not used.`,
+        message: `The sidecar is for ${sidecar.catalogId}, not ${catalog.catalogId}; it was not used.`,
       });
     }
-    components.forEach((component, index) => {
+    if (!Array.isArray(components)) {
+      this.problems.push({ code: "invalidComponent", message: "The components aren't a list." });
+    }
+    (Array.isArray(components) ? components : []).forEach((component, index) => {
       if (!isComponent(component)) {
         this.problems.push({
           code: "invalidComponent",
@@ -292,9 +381,11 @@ class Walk {
         this.#byId.set(component.id, component);
       }
     });
+    // Read once, here: only components and functions are read again.
+    const annotation = extensionOf(catalog);
     const types = {
       ...this.#sidecar?.types,
-      ...catalog.metadata?.extensions?.com_jwcarman_valueSchema?.types,
+      ...(annotation === undefined ? {} : checkedCatalog(annotation, this.misread)).types,
     };
     this.resolve = resolver(types, (name) =>
       this.problems.push({ code: "unknownValueType", message: `No value type is named "${name}".` }),
@@ -342,12 +433,25 @@ class Walk {
     visited.add(component.id);
     this.#visited.set(base, visited);
     this.#seen.add(component.id);
+    if (this.#budget === 0) {
+      // Reported once, at the first visit refused.
+      if (!this.#stopped) {
+        this.#stopped = true;
+        this.problems.push({
+          code: "tooDeep",
+          message: `The surface's templates repeat its components more than ${LIMITS.visits} times in all; the walk stops there.`,
+        });
+      }
+      return;
+    }
+    this.#budget -= 1;
     this.nested({ component }, () => this.walkComponent(component, base));
   }
 
   walkComponent(component: SurfaceComponent, base: string): void {
     const schema = ownEntry(this.#catalog.components, component.component);
-    if (schema === undefined) {
+    // A definition that isn't a schema defines nothing.
+    if (!isObject(schema)) {
       this.problems.push({
         code: "unknownComponent",
         component: component.id,
@@ -357,14 +461,14 @@ class Walk {
     }
     const scope: Scope = { base, component };
     const props = this.propsOf(schema);
-    const binds = this.bindsOf(component.component, schema);
+    const { binds, templates } = this.componentOf(component.component, schema);
     const checkable = "@checks" in props;
     for (const [name, value] of Object.entries(component)) {
       if (name === "id" || name === "component") continue;
       const annotation = ownEntry(binds, name);
       if (annotation !== undefined && isDynamic(value)) {
         const literals = { values: component, defaults: this.defaultsOf(schema) };
-        this.annotated(scope, `${component.id}.${name}`, value, annotation, literals);
+        this.annotated(scope, `${component.id}.${name}`, value, annotation, literals, checkable && name === "value");
         continue;
       }
       const shape = ownEntry(props, name);
@@ -379,28 +483,41 @@ class Walk {
       // Without an annotation, an input's `value` is the one prop the user edits.
       this.walkValue(scope, value, shape, checkable && name === "value");
     }
-    this.checkTemplates(scope, this.templatesOf(component.component, schema), binds);
+    this.checkTemplates(scope, templates, binds);
   }
 
   // Annotations.
 
-  bindsOf(name: string, schema: CatalogDocument["components"][string]): Record<string, BindAnnotation> {
-    const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
+  /** Reports an annotation's piece the extension's schema refuses, which is left out. */
+  readonly misread = (place: string, why: string): void => {
+    this.problems.push({
+      code: "invalidAnnotation",
+      message: `${place.charAt(0).toUpperCase()}${place.slice(1)} isn't used: ${why}.`,
+    });
+  };
+
+  /** The annotation a catalog, component or function holds, checked once (and reported once) under `key`. */
+  own<T extends object>(key: string, holder: unknown, check: (value: unknown) => T): T {
+    const known = this.#annotations.get(key);
+    if (known !== undefined) return known as T;
+    const value = extensionOf(holder);
+    const checked = value === undefined ? ({} as T) : check(value);
+    this.#annotations.set(key, checked);
+    return checked;
+  }
+
+  /** A component's annotated binds and templates: its own annotation's, over the sidecar's, prop by prop. */
+  componentOf(name: string, schema: CatalogDocument["components"][string]): Required<ComponentExtension> {
+    const own = this.own(`component ${name}`, schema, (value) => checkedComponent(value, name, this.misread));
     const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
-    return { ...side?.binds, ...own?.binds };
+    return { binds: { ...side?.binds, ...own.binds }, templates: { ...side?.templates, ...own.templates } };
   }
 
   /** A function's annotated args: its own annotation's, over the sidecar's, arg by arg. */
   argsOf(name: string, definition: FunctionDefinition | undefined): Record<string, BindAnnotation> {
-    const own: FunctionExtension | undefined = definition?.metadata?.extensions?.com_jwcarman_valueSchema;
+    const own = this.own(`function ${name}`, definition, (value) => checkedFunction(value, name, this.misread));
     const side: FunctionExtension | undefined = ownEntry(this.#sidecar?.functions, name);
-    return { ...side?.args, ...own?.args };
-  }
-
-  templatesOf(name: string, schema: CatalogDocument["components"][string]): Record<string, string> {
-    const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
-    const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
-    return { ...side?.templates, ...own?.templates };
+    return { ...side?.args, ...own.args };
   }
 
   /** A template declared to repeat over a bound prop's records must repeat over where they are. */
@@ -412,11 +529,11 @@ class Walk {
       if (!isObject(template) || typeof template.path !== "string" || !isBinding(bound)) continue;
       const annotation = ownEntry(binds, over);
       const records = annotation?.fields === undefined ? [] : this.recordsAt(annotation.container ?? "one");
-      const rows = this.quietKeys(scope, bound["@path"]);
-      const repeats = this.quietKeys(scope, template.path);
+      const rows = this.keys(scope, bound["@path"], true);
+      const repeats = this.keys(scope, template.path, true);
       if (records === undefined || rows === undefined || repeats === undefined) continue;
-      const expected = `/${[...rows, ...records].join("/")}`;
-      if (expected === `/${repeats.join("/")}`) continue;
+      const expected = pointerOf([...rows, ...records]);
+      if (expected === pointerOf(repeats)) continue;
       this.problems.push({
         code: "templatePathMismatch",
         component: component.id,
@@ -450,11 +567,13 @@ class Walk {
   defaultsOf(schema: JsonSchema): Json {
     const defaults: Json = {};
     const gather = (part: JsonSchema): void => {
+      // A part that isn't a schema declares nothing.
+      if (!isObject(part)) return;
       const local = this.local(part);
-      if (local !== undefined) return gather(local);
+      if (local !== undefined) return this.following(local, undefined, () => gather(local));
       if (isObject(part.properties)) {
         // A prop with no default reaches nothing, as one that isn't there does.
-        for (const [name, prop] of Object.entries(part.properties)) defaults[name] = (prop as Json).default;
+        for (const [name, prop] of Object.entries(part.properties)) defaults[name] = isObject(prop) ? prop.default : undefined;
       }
       if (Array.isArray(part.allOf)) for (const inner of part.allOf) gather(inner as JsonSchema);
     };
@@ -497,6 +616,7 @@ class Walk {
     value: { "@path": string } | { "@call": string; args?: Json },
     annotation: BindAnnotation,
     literals: Literals,
+    edits = false,
   ): void {
     if (isCall(value)) {
       this.walkCall(scope, value);
@@ -512,9 +632,9 @@ class Walk {
         });
       }
     }
-    const mode = annotation.mode ?? "read";
+    // Without a mode, the walk's own reading stands: an input's value is edited, anything else read.
     // A path the user edits is never needed to populate, so `write` and `readWrite` derive the same schemas.
-    const use = { source, reads: true, writes: mode !== "read" };
+    const use = { source, reads: true, writes: annotation.mode === undefined ? edits : annotation.mode !== "read" };
     let node: Node;
     if (annotation.fields !== undefined) {
       const record = this.record(scope, literals, annotation.fields, use);
@@ -637,12 +757,14 @@ class Walk {
       Object.entries(COMMON_PROPS).map(([name, prop]) => [name, this.shape(prop)]),
     );
     const gather = (part: JsonSchema): void => {
+      // A part that isn't a schema declares nothing.
+      if (!isObject(part)) return;
       if (refName(part) === "Checkable") {
         props["@checks"] = { kind: "checks" };
         return;
       }
       const local = this.local(part);
-      if (local !== undefined) return gather(local);
+      if (local !== undefined) return this.following(local, undefined, () => gather(local));
       if (isObject(part.properties)) {
         for (const [name, prop] of Object.entries(part.properties)) {
           // A prop whose schema is `false` can't be given, so it isn't declared.
@@ -654,6 +776,17 @@ class Walk {
     };
     gather(schema);
     return props;
+  }
+
+  /** Reads a referenced schema; one that leads back to itself reads as `cycle`, allowing anything. */
+  following<T>(target: JsonSchema, cycle: T, read: () => T): T {
+    if (this.#following.has(target)) return cycle;
+    this.#following.add(target);
+    try {
+      return read();
+    } finally {
+      this.#following.delete(target);
+    }
   }
 
   /** A `#/...` reference within the catalog document, resolved. */
@@ -676,7 +809,7 @@ class Walk {
     if (name === "Child" || name === "ComponentId") return { kind: "child" };
     if (name === "Action") return { kind: "action" };
     const local = this.local(schema);
-    if (local !== undefined) return this.shape(local);
+    if (local !== undefined) return this.following(local, { kind: "dynamic", schema: {} }, () => this.shape(local));
     // A union reads the same under either keyword: a serialized catalog writes anyOf, the basic catalog's Icon oneOf.
     for (const branches of [schema.anyOf, schema.oneOf]) {
       const union = Array.isArray(branches) ? this.union(branches as JsonSchema[]) : undefined;
@@ -774,7 +907,7 @@ class Walk {
   template(scope: Scope, path: string, componentId: string): void {
     const keys = this.keys(scope, path);
     if (keys === undefined) return;
-    const base = `/${[...keys, "*"].join("/")}`;
+    const base = baseOf(keys);
     this.root = insert(
       this.root,
       keys,
@@ -800,13 +933,24 @@ class Walk {
   action(scope: Scope, value: unknown): void {
     const action = value as Json | null | undefined;
     const event = action?.event;
-    if (isObject(event) && typeof event.name === "string") this.event(scope, event.name, event.context);
+    if (isObject(event) && typeof event.name === "string") {
+      this.event(scope, event.name, event.context);
+      this.userMessage(scope, event.userMessage);
+    }
     if (isCall(action?.functionCall)) this.walkCall(scope, action.functionCall);
   }
 
   /** One event an action sends, with its context, unless its name or a context key can't be used as a key. */
   event(scope: Scope, name: string, given: unknown): void {
     const id = scope.component.id;
+    if (name === "") {
+      this.problems.push({
+        code: "invalidExpression",
+        component: id,
+        message: `${id} sends an event with no name, which the renderer refuses.`,
+      });
+      return;
+    }
     if (FORBIDDEN.has(name)) {
       this.problems.push({
         code: "forbiddenKey",
@@ -831,19 +975,72 @@ class Walk {
     this.sent.push({ name, component: id, context });
   }
 
-  /** One value of an event's context: a path it reads, a call's return, or a literal sent as it is. */
+  /** An event's message for the agent: a path it reads holds text, or nothing. */
+  userMessage(scope: Scope, value: unknown): void {
+    if (isBinding(value)) this.add(scope, value["@path"], leaf({ type: "string" }, { source: scope.component.id }));
+    else if (isCall(value)) this.walkCall(scope, value);
+  }
+
+  /** One value of an event's context, read as the renderer resolves it; undefined when the renderer refuses it. */
   contextValue(scope: Scope, item: unknown): ContextValue | undefined {
     if (isBinding(item)) {
       const keys = this.keys(scope, item["@path"]);
       if (keys === undefined) return undefined;
-      this.root = insert(this.root, keys, leaf({}, { source: scope.component.id, reads: true }), this.problems);
+      // Read when the user acts, and left out if missing: nothing needs it supplied.
+      this.root = insert(this.root, keys, leaf({}, { source: scope.component.id }), this.problems);
       return { keys };
     }
     if (isCall(item)) {
       this.walkCall(scope, item);
-      return { schema: this.returns(item["@call"]) };
+      // Only @index, in a template, always has something to give.
+      return { schema: this.returns(item["@call"]), sent: item["@call"] === "@index" && scope.base !== "" };
     }
-    return { schema: { const: item } };
+    const found = resolvable(item);
+    if (found === "tooDeep") {
+      this.problems.push({
+        code: "tooDeep",
+        component: scope.component.id,
+        message: `${scope.component.id} sends a value nested more than ${MAX_DEPTH} levels deep, which isn't typed.`,
+      });
+      return { schema: {}, sent: true };
+    }
+    if (!found) return { schema: { const: item }, sent: true };
+    let value: ContextValue | undefined;
+    this.nested(scope, () => {
+      value = Array.isArray(item) ? this.contextArray(scope, item) : this.contextObject(scope, item as Json);
+    });
+    return value;
+  }
+
+  contextArray(scope: Scope, items: unknown[]): ContextValue | undefined {
+    const array: ContextValue[] = [];
+    for (const item of items) {
+      const found = this.contextValue(scope, item);
+      if (found === undefined) return undefined;
+      array.push(found);
+    }
+    return { array };
+  }
+
+  /** An object's keys, a `@@` key unescaped; a key starting with one `@` and not a directive the renderer refuses. */
+  contextObject(scope: Scope, given: Json): ContextValue | undefined {
+    // Entries, not assignments: a key named __proto__ is a key.
+    const object: [string, ContextValue][] = [];
+    for (const [key, item] of Object.entries(given)) {
+      if (key.startsWith("@") && !key.startsWith("@@")) {
+        const id = scope.component.id;
+        this.problems.push({
+          code: "invalidExpression",
+          component: id,
+          message: `${id} sends a value with the key "${key}", which the renderer refuses; write "@${key}" for a key that starts with @.`,
+        });
+        return undefined;
+      }
+      const found = this.contextValue(scope, item);
+      if (found === undefined) return undefined;
+      object.push([key.startsWith("@@") ? key.slice(1) : key, found]);
+    }
+    return { object: Object.fromEntries(object) };
   }
 
   /** What a function returns, as its catalog definition declares it. */
@@ -858,44 +1055,80 @@ class Walk {
    * with contexts of different keys or types is a problem: a handler takes one shape.
    */
   events(): Record<string, JsonSchema> {
-    const byName = new Map<string, { schemas: JsonSchema[]; shapes: { shape: Shaped; component: string }[] }>();
+    type Seen = { schemas: Map<string, JsonSchema>; shapes: { shape: Shaped; component: string }[] };
+    const byName = new Map<string, Seen>();
+    const more = new Map<string, number>();
     for (const { name, component, context } of this.sent) {
-      const schema = this.contextSchema(context);
-      const seen = byName.get(name) ?? { schemas: [], shapes: [] };
-      if (!seen.schemas.some((other) => JSON.stringify(other) === JSON.stringify(schema))) seen.schemas.push(schema);
+      const schema = this.contextSchema(context, component);
+      const seen: Seen = byName.get(name) ?? { schemas: new Map(), shapes: [] };
+      seen.schemas.set(JSON.stringify(schema), schema);
       const properties = schema.properties as Record<string, JsonSchema>;
       const shape: Shaped = new Map(Object.entries(properties).map(([key, value]) => [key, typesOf(value)]));
-      if (!seen.shapes.some((other) => sameShape(other.shape, shape))) seen.shapes.push({ shape, component });
+      // A few shapes say the contexts differ; listing them all would take as long as the surface is wide, squared.
+      if (seen.shapes.some((other) => sameShape(other.shape, shape))) {
+        // Already listed.
+      } else if (seen.shapes.length < MAX_SHAPES) {
+        seen.shapes.push({ shape, component });
+      } else {
+        more.set(name, (more.get(name) ?? 0) + 1);
+      }
       byName.set(name, seen);
     }
     const events: Record<string, JsonSchema> = {};
     for (const [name, { schemas, shapes }] of byName) {
-      events[name] = schemas.length === 1 ? (schemas[0] as JsonSchema) : { anyOf: schemas };
+      const distinct = [...schemas.values()];
+      events[name] = distinct.length === 1 ? (distinct[0] as JsonSchema) : { anyOf: distinct };
       if (shapes.length > 1) {
         const listed = shapes.map(({ shape, component }) => `${shapeText(shape)} by ${component}`).join(", ");
+        const others = more.get(name);
         this.problems.push({
           code: "eventContextsDiffer",
           component: (shapes[1] as { component: string }).component,
-          message: `"${name}" is sent with different contexts: ${listed}; give each its own event name.`,
+          message:
+            `"${name}" is sent with different contexts: ${listed}${others === undefined ? "" : `, and ${others} more`}; ` +
+            "give each its own event name.",
         });
       }
     }
     return events;
   }
 
-  contextSchema(context: Record<string, ContextValue>): JsonSchema {
-    const properties: JsonSchema = {};
-    for (const [key, value] of Object.entries(context)) properties[key] = this.contextValueSchema(value);
-    const keys = Object.keys(properties);
-    return { type: "object", properties, ...(keys.length > 0 ? { required: keys } : {}), additionalProperties: false };
+  /** A context's keys: each sent when the renderer has a value for it; the rest left out. */
+  contextSchema(context: Record<string, ContextValue>, sender: string): JsonSchema {
+    // Entries, not assignments: a key named __proto__ is a key.
+    const properties: [string, JsonSchema][] = [];
+    const required: string[] = [];
+    for (const [key, value] of Object.entries(context)) {
+      properties.push([key, this.contextValueSchema(value, sender)]);
+      if (this.alwaysSent(value, sender)) required.push(key);
+    }
+    return { type: "object", properties: Object.fromEntries(properties), ...(required.length > 0 ? { required } : {}), additionalProperties: false };
   }
 
-  contextValueSchema(value: ContextValue): JsonSchema {
+  /** It always has a value when `sender` acts: a literal, or a path the sender's own checks need present. */
+  alwaysSent(value: ContextValue, sender: string): boolean {
+    if ("sent" in value) return value.sent;
+    if ("keys" in value) {
+      const node = lookup(this.root, value.keys);
+      return node !== undefined && checkedFor(node, sender);
+    }
+    return true;
+  }
+
+  contextValueSchema(value: ContextValue, sender: string): JsonSchema {
     if ("schema" in value) return value.schema;
+    if ("object" in value) return this.contextSchema(value.object, sender);
+    if ("array" in value) {
+      // A missing value in an array is sent as null, as JSON writes it.
+      const items = value.array.map((item) => {
+        const schema = this.contextValueSchema(item, sender);
+        return this.alwaysSent(item, sender) || isAnything(schema) ? schema : { anyOf: [schema, { type: "null" }] };
+      });
+      return { type: "array", prefixItems: items, items: false, minItems: items.length };
+    }
     // Every path a context reads was put in the tree as it was read, unless a conflicting use (reported) kept it out.
     const node = lookup(this.root, value.keys);
-    // The user acts when the event is sent, so the value is checked by then.
-    return node === undefined ? {} : populateSchema(node, true);
+    return node === undefined ? {} : eventSchema(node, sender);
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label), however deep it nests. */
@@ -952,7 +1185,9 @@ class Walk {
       for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, number, false);
       return;
     }
-    const definition = ownEntry(this.#catalog.functions, call["@call"]);
+    const found = ownEntry(this.#catalog.functions, call["@call"]);
+    // A definition that isn't a schema defines nothing.
+    const definition = isObject(found) ? found : undefined;
     if (definition === undefined) {
       this.problems.push({
         code: "unknownFunction",
@@ -963,6 +1198,8 @@ class Walk {
     const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
     const annotations = this.argsOf(call["@call"], definition);
+    const template = call["@call"] === "formatString" ? call.args?.value : undefined;
+    if (typeof template === "string") this.interpolated(scope, template);
     for (const [name, value] of Object.entries(call.args ?? {})) {
       const annotation = ownEntry(annotations, name);
       if (annotation !== undefined && isDynamic(value)) {
@@ -975,13 +1212,30 @@ class Walk {
     }
   }
 
+  /** The paths and calls inside a formatString's `${...}` expressions, each read as anything shown as text. */
+  interpolated(scope: Scope, value: string): void {
+    const id = scope.component.id;
+    let parts;
+    try {
+      parts = parseTemplate(value);
+    } catch (error) {
+      this.problems.push({
+        code: "invalidExpression",
+        component: id,
+        message: `${id}'s formatString can't be read: ${(error as Error).message}.`,
+      });
+      return;
+    }
+    for (const part of parts) this.walkValue(scope, part, { kind: "dynamic", schema: {} }, false);
+  }
+
   // Checks.
 
   check(scope: Scope, rule: unknown): void {
     if (!isObject(rule)) return;
     const condition = rule.condition;
     if (isBinding(condition)) {
-      this.add(scope, condition["@path"], leaf({ type: "boolean" }, { source: scope.component.id, reads: true }));
+      this.add(scope, condition["@path"], leaf(CONDITION, { source: scope.component.id, reads: true }));
     } else if (isCall(condition)) {
       this.walkCall(scope, condition);
       this.constrain(scope, condition);
@@ -989,45 +1243,76 @@ class Walk {
   }
 
   /**
-   * The standard checks, as JSON Schema; `and` applies each of its parts. `or` and `not` add nothing, except the
-   * optional-field idiom `or(not(required(x)), check(x))`, "empty, or valid": that is the check, since a JSON Schema
-   * constraint on a property also applies only when the property is there.
+   * A check rule's condition as constraints on the paths its checks read. Each check's value must be present, and of
+   * the type it needs, whatever the logic around it: the renderer fails the rule otherwise. Then, for each path, the
+   * condition itself: `and`, `or` and `not` as `allOf`, `anyOf` and `not`.
    */
-  constrain(scope: Scope, call: { "@call": string; args?: Json }): void {
-    this.nested(scope, () => this.constrainBy(scope, call));
+  constrain(scope: Scope, condition: { "@call": string; args?: Json }): void {
+    const id = scope.component.id;
+    // Each path the checks read, with the types its checks need.
+    const targets = new Map<string, { keys: string[]; types: JsonSchema }>();
+    this.checksIn(scope, condition, (name, args, keys) => {
+      const check = CHECKS[name] as { type?: string; test: (args: Json) => Tested | string };
+      const tested = check.test(args);
+      if (typeof tested === "string") {
+        this.problems.push({ code: "invalidCheck", component: id, message: `${id}'s ${name} check has ${tested}.` });
+      }
+      if (keys === undefined) return;
+      const target = JSON.stringify(keys);
+      const types = { ...targets.get(target)?.types };
+      targets.set(target, { keys, types: check.type === undefined ? types : mergeConstraints(types, { type: check.type }) });
+    });
+    for (const [target, { keys, types }] of targets) {
+      const node = leaf({}, { source: id, checkedBy: new Set([id]) });
+      node.checks.set(id, mergeConstraints(types, this.condition(scope, condition, target, true)));
+      this.root = insert(this.root, keys, node, this.problems);
+    }
   }
 
-  constrainBy(scope: Scope, call: { "@call": string; args?: Json }): void {
-    const name = call["@call"];
-    const args = call.args ?? {};
-    if (name === "and" && Array.isArray(args.values)) {
-      for (const part of args.values) if (isCall(part)) this.constrain(scope, part);
-      return;
-    }
-    if (name === "or") {
-      const check = emptyOr(args.values);
-      if (check !== undefined) this.constrain(scope, check);
-      return;
-    }
-    const check = ownEntry(CHECKS, name);
-    const target = args.value;
-    if (check === undefined || !isBinding(target)) return;
-    const constraints = check(args);
-    if (typeof constraints === "string") {
-      const id = scope.component.id;
-      this.problems.push({ code: "invalidCheck", component: id, message: `${id}'s ${name} check has ${constraints}.` });
-      return;
-    }
-    const node = leaf({}, { source: scope.component.id, required: name === "required" });
-    node.checks = constraints;
-    this.add(scope, target["@path"], node);
+  /** Each standard check in a condition, through `and`, `or` and `not`, with the keys of the path it reads. */
+  checksIn(scope: Scope, value: unknown, found: (name: string, args: Json, keys?: string[]) => void): void {
+    if (!isCall(value)) return;
+    this.nested(scope, () => {
+      const name = value["@call"];
+      const args = value.args ?? {};
+      if ((name === "and" || name === "or") && Array.isArray(args.values)) {
+        for (const part of args.values) this.checksIn(scope, part, found);
+      } else if (name === "not") {
+        this.checksIn(scope, args.value, found);
+      } else if (ownEntry(CHECKS, name) !== undefined) {
+        found(name, args, isBinding(args.value) ? this.keys(scope, args.value["@path"], true) : undefined);
+      }
+    });
   }
 
-  /** A path's keys, or none when it is one the walk reports (relative outside a template, naming nothing). */
-  quietKeys(scope: Scope, path: string): string[] | undefined {
-    if (!path.startsWith("/") && scope.base === "") return undefined;
-    const keys = pathKeys(path, scope.base);
-    return keys.length === 0 ? undefined : keys;
+  /**
+   * What a condition requires of the path at `target`. What can't be known there (a check of another path, a bound
+   * argument, any other call) is anything where the condition holds (`positive`) and nothing where it must fail, so
+   * the schema never refuses what the renderer accepts.
+   */
+  condition(scope: Scope, value: unknown, target: string, positive: boolean): JsonSchema {
+    let schema = positive ? {} : NOTHING;
+    if (value === true || value === false) return value ? {} : NOTHING;
+    if (!isCall(value)) return schema;
+    this.nested(scope, () => {
+      const name = value["@call"];
+      const args = value.args ?? {};
+      if ((name === "and" || name === "or") && Array.isArray(args.values)) {
+        const parts = args.values.map((part) => this.condition(scope, part, target, positive));
+        schema = name === "and" ? allOf(parts) : anyOf(parts);
+        return;
+      }
+      if (name === "not") {
+        schema = negate(this.condition(scope, args.value, target, !positive));
+        return;
+      }
+      const check = ownEntry(CHECKS, name);
+      const keys = isBinding(args.value) ? this.keys(scope, args.value["@path"], true) : undefined;
+      if (check === undefined || JSON.stringify(keys) !== target) return;
+      const tested = check.test(args);
+      if (typeof tested !== "string" && (tested.exact || positive)) schema = tested.schema;
+    });
+    return schema;
   }
 
   add(scope: Scope, path: string, node: Node): void {
@@ -1036,40 +1321,41 @@ class Walk {
   }
 
   /** A path's keys; a relative path outside a template, or one naming nothing, is a problem. */
-  keys(scope: Scope, path: string): string[] | undefined {
+  keys(scope: Scope, path: string, quiet = false): string[] | undefined {
     const id = scope.component.id;
+    // A use already walked reports its path; another reading of it (a check's) only needs to know it's refused.
+    const refuse = (problem: Problem): undefined => {
+      if (!quiet) this.problems.push(problem);
+      return undefined;
+    };
     if (!path.startsWith("/") && scope.base === "") {
-      this.problems.push({
+      return refuse({
         code: "outsideTemplate",
         component: id,
         path,
         message: `${id} reads "${path}", a relative path outside a template; write it as "/${path}".`,
       });
-      return undefined;
     }
     const keys = pathKeys(path, scope.base);
     if (keys.length === 0) {
-      this.problems.push({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
-      return undefined;
+      return refuse({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
     }
     const forbidden = keys.find((key) => FORBIDDEN.has(key));
     if (forbidden !== undefined) {
-      this.problems.push({
+      return refuse({
         code: "forbiddenKey",
         component: id,
         path,
         message: `${id} binds "${path}", whose key "${forbidden}" the renderer refuses.`,
       });
-      return undefined;
     }
     if (keys.length > MAX_DEPTH) {
-      this.problems.push({
+      return refuse({
         code: "tooDeep",
         component: id,
         path,
         message: `${id} binds a path more than ${MAX_DEPTH} keys deep, which isn't read.`,
       });
-      return undefined;
     }
     return keys;
   }
@@ -1085,19 +1371,6 @@ function recordArray(schema: JsonSchema): string[] | undefined {
   }
   return undefined;
 }
-
-/** The check in `[not(required(x)), check(x)]`, when both name the same path; otherwise undefined. */
-function emptyOr(values: unknown): { "@call": string; args?: Json } | undefined {
-  if (!Array.isArray(values) || values.length !== 2) return undefined;
-  const [empty, check] = values;
-  const required = isCall(empty) && empty["@call"] === "not" ? empty.args?.value : undefined;
-  const target = isCall(required) && required["@call"] === "required" ? boundPath(required.args?.value) : undefined;
-  // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent; a check on no binding constrains nothing.
-  if (target === undefined || !isCall(check)) return undefined;
-  return boundPath(check.args?.value) === target ? check : undefined;
-}
-
-const boundPath = (value: unknown): string | undefined => (isBinding(value) ? value["@path"] : undefined);
 
 /**
  * The JSON Schema of a surface's data model: what populates it (every path it binds) and what a submit sends (the

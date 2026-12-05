@@ -59,8 +59,9 @@ patterns.
 
 ### A fixed type
 
-The prop always holds one type. `mode` says how the component uses the path: `read` (the default) shows it,
-`readWrite` shows and edits it, and `write` only edits it. `constraints` adds JSON Schema keywords, which may read the
+The prop always holds one type. `mode` says how the component uses the path: `read` shows it, `readWrite` shows
+and edits it, and `write` only edits it. Without one, an input's `value` (a component that takes `@checks`) is
+`readWrite`, and anything else `read`. `constraints` adds JSON Schema keywords, which may read the
 component's literal props anywhere inside:
 
 - `{"@prop": "<pointer>"}` takes one literal prop.

@@ -25,7 +25,8 @@ can fix it and send it again.
 
 The surface is a contact form on A2UI's basic catalog: a heading and a reference bound to `/contact/displayName` and
 `/contact/id`, a required name of at most 80 characters, an email, a picker of topics, a callback time, and a Save
-button whose `saveContact` event carries the contact's `id` and `name`
+button whose `saveContact` event carries the contact's `id` and `name`. The button's own checks require both, and keep
+the name to 80 characters, so the renderer won't send the event until they pass
 ([`surface.json`](https://github.com/jwcarman/a2ui-surface-schema/blob/main/examples/end-to-end/surface.json)).
 
 ## prepare: once per surface
@@ -65,8 +66,10 @@ For the contact form, `populate` requires what the surface shows (`displayName`,
 "topics": { "type": "array", "items": { "enum": ["news", "offers"] } }
 ```
 
-`submit` holds the form's checks (`name` required, at most 80 characters; `email` with `format: email`), which only
-apply once the user has filled it in. `events.saveContact` is the context's exact shape: `id` and `name`, nothing else.
+`submit` holds the form's checks as the renderer runs them (`name` required, at most 80 characters; `email` matching
+the renderer's email pattern), which only apply once the user has filled it in. `events.saveContact` is the context's
+exact shape: `id` and `name`, nothing else, both held to the Save button's own checks, since those are what let the
+renderer send the event.
 
 ## beforeSend: the agent's data
 
@@ -145,7 +148,7 @@ to the agent. `npm run example` prints it as a list:
 ✗ refused  a save with a name too long
   - /name: must NOT have more than 80 characters
 ✗ refused  a save with an email that isn't one
-  - /contact/email: must match format "email"
+  - /contact/email: must match pattern "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
 ```
 
 ## forAgent: telling the agent

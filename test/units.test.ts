@@ -1,7 +1,7 @@
 // The building blocks on their own: JSON Pointers, value types, the node tree and the error, each checked exactly.
 import { describe, expect, it } from "vitest";
 import { SurfaceSchemaError } from "../src";
-import { matchAll, pathKeys, valueAt } from "../src/pointer";
+import { baseOf, ITEMS, matchAll, pathKeys, pointerOf, valueAt } from "../src/pointer";
 import { arrayNode, insert, leaf, lookup, merge, objectNode, populateSchema, submitSchema, unresolvedPaths, type Node } from "../src/tree";
 import { DEFAULT_VALUE_TYPES, resolver } from "../src/valueTypes";
 import type { Problem } from "../src/types";
@@ -9,7 +9,14 @@ import type { Problem } from "../src/types";
 describe("pointers", () => {
   it("unescape a path's keys and read a relative one against its scope", () => {
     expect(pathKeys("/a~1b/c~0d//e", "")).toEqual(["a/b", "c~d", "e"]);
+    // A written * is a key, as the renderer reads it; a template's items are ITEMS.
     expect(pathKeys("name", "/rows/*")).toEqual(["rows", "*", "name"]);
+    expect(pathKeys("name", baseOf(["a/b", "c~d", "*"]))).toEqual(["a/b", "c~d", "*", ITEMS, "name"]);
+  });
+
+  it("write keys back as a path, a template's items as *", () => {
+    expect(pointerOf(["a/b", ITEMS, "c~d"])).toBe("/a~1b/*/c~0d");
+    expect(pointerOf([])).toBe("");
   });
 
   it("match every item a star reaches, with the indexes it took", () => {
@@ -227,18 +234,18 @@ describe("merging", () => {
 
   it("inserts a node under every key of a path, labelled with its sources", () => {
     const node = merge("", string("a", { reads: true }), string("b"), problems());
-    const root = insert(objectNode(""), ["rows", "*", "name"], node, problems());
+    const root = insert(objectNode(""), ["rows", ITEMS, "name"], node, problems());
     const rows = root.props.get("rows");
     expect(rows).toMatchObject({
       kind: "array",
       sources: new Set(["a, b"]),
       items: { kind: "object", sources: new Set(["a, b"]) },
     });
-    expect(lookup(root, ["rows", "*", "name"])).toBe(node);
+    expect(lookup(root, ["rows", ITEMS, "name"])).toBe(node);
     expect(lookup(root, ["rows"])).toBe(rows);
     expect(lookup(root, ["rows", "name"])).toBeUndefined();
-    expect(lookup(root, ["rows", "*", "*"])).toBeUndefined();
-    expect(lookup(root, ["rows", "*", "name", "deeper"])).toBeUndefined();
+    expect(lookup(root, ["rows", ITEMS, ITEMS])).toBeUndefined();
+    expect(lookup(root, ["rows", ITEMS, "name", "deeper"])).toBeUndefined();
     expect(lookup(root, ["missing", "x"])).toBeUndefined();
   });
 });

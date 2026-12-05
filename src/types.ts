@@ -55,6 +55,7 @@ export interface BindAnnotation {
   when?: WhenRule[];
   default?: TypeRef;
   nullable?: boolean;
+  /** Without one, an input's `value` (a component with `@checks`) is `readWrite`, and anything else `read`. */
   mode?: Mode;
   /**
    * JSON Schema keywords added to the leaf (`minimum`, `maxLength`, ...). Anywhere inside, `{ "@prop": "<pointer>" }`
@@ -163,10 +164,12 @@ export type ProblemCode =
   | "recursiveTemplate"
   /** Components, values or a path nested past the walk's limit (100). */
   | "tooDeep"
-  /** A check whose arguments can't be a constraint: a pattern that isn't a regular expression, a bad length. */
+  /** A check whose arguments the renderer refuses, so it always fails: a pattern it won't run, a `length` with no bounds. */
   | "invalidCheck"
   /** `__proto__`, `constructor` or `prototype` as a path's key, an event's name or a context's key. */
-  | "forbiddenKey";
+  | "forbiddenKey"
+  /** A formatString template the renderer can't read, or a value it refuses to evaluate. */
+  | "invalidExpression";
 
 export interface Problem {
   code: ProblemCode;

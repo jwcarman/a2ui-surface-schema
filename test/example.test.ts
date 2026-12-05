@@ -153,7 +153,7 @@ describe("the end-to-end example", () => {
 
     it("refuses a submitted form that fails its checks", () => {
       expect(onAction(prepared(), action(), dataModel({ ...form, email: "not-an-email" }))).toEqual(
-        refused('must match format "email"', "/contact/email"),
+        refused('must match pattern "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"', "/contact/email"),
       );
     });
 

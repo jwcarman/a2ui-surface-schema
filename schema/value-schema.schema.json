@@ -79,8 +79,7 @@
         "nullable": { "type": "boolean", "default": false },
         "mode": {
           "enum": ["read", "write", "readWrite"],
-          "default": "read",
-          "description": "read: the component shows it, so it must be supplied. write: the user edits it, so the renderer creates it."
+          "description": "read: the component shows it, so it must be supplied. write: the user edits it, so the renderer creates it. Without one, an input's value (a component with @checks) is readWrite and anything else read."
         },
         "constraints": {
           "type": "object",

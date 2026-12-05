@@ -1,6 +1,20 @@
 // JSON Pointers: a data-model path's keys, and pointers into a component with `*` for each array item.
 
 /**
+ * A template's items among a path's keys. A path a surface writes can't spell it, so a written `*` stays a key, as the
+ * renderer reads it.
+ */
+export const ITEMS = "\u0000*";
+
+/** Keys as a path a surface could write: escaped, with a template's items as `*`. */
+export const pointerOf = (keys: string[]): string =>
+  keys.map((key) => `/${key === ITEMS ? "*" : key.replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+/** A template's base: its list's keys, then its items; `pathKeys` reads them back whole. */
+export const baseOf = (keys: string[]): string =>
+  [...keys, ITEMS].map((key) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+/**
  * A path's keys, unescaped; a relative path (in a template) is read against the template's items, and `""` or `"."` is
  * the item itself, as the renderer reads them.
  */

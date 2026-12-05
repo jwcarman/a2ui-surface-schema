@@ -49,15 +49,17 @@ event !== undefined && ajv.validate(event, action.context);    // what the user 
 
     ---
 
-    Only the paths the user edits. A path a `required` check names is required, and `email`, `length`, `numeric`
-    and `regex` checks become `format`, `minLength`, `minimum` and `pattern`.
+    Only the paths the user edits, held to the form's checks as the renderer runs them: `required`, `email`,
+    `length`, `numeric` and `regex` become `not`, `pattern`, `minLength`, `minimum` and `pattern`, and a path a
+    check reads is required.
 
 -   **Events**
 
     ---
 
-    One schema per event name for the context the renderer sends back: exactly its keys, each typed as the data
-    model types it, a literal as that value, a function call by its return type.
+    One schema per event name for the context the renderer sends back: its keys and no others, each typed as the
+    data model types it and held to the sender's own checks, a literal as that value, a function call by its return
+    type.
 
 -   **Works on any catalog**
 

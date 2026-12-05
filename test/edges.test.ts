@@ -50,6 +50,8 @@ describe("checks", () => {
         code: { type: "string", pattern: "^[A-Z]+$", maxLength: 4096 },
         age: { type: "number", minimum: 18, maximum: 99 },
       },
+      // A check runs only on a value that's there.
+      required: ["code", "age"],
     });
   });
 
@@ -74,21 +76,45 @@ describe("checks", () => {
     });
   });
 
-  it("read a bound condition as a yes or no, and ignore what they can't use", () => {
-    const result = surfaceSchema(catalog, [
-      field("root", "/name", [
-        { condition: { "@path": "/form/valid" } },
-        "not a rule",
-        call("required", { value: "a literal" }),
-        call("or", { values: [true, false] }),
-        call("regex", { value: { "@path": "/name" } }),
-      ]),
+  it("read a bound condition as a yes or no or a validation result, and ignore what they can't use", () => {
+    const result = surfaceSchema(
+      catalog,
+      [
+        field("root", "/name", [
+          { condition: { "@path": "/form/valid" } },
+          "not a rule",
+          call("required", { value: "a literal" }),
+          call("or", { values: [true, false] }),
+          call("regex", { value: { "@path": "/name" } }),
+        ]),
+      ],
+      { problems: "collect" },
+    );
+    expect(result.problems).toEqual([
+      { code: "invalidCheck", component: "root", message: "root's regex check has no pattern." },
     ]);
     expect(props(result)).toEqual({
       name: { type: "string" },
-      form: { type: "object", properties: { valid: { type: "boolean" } }, required: ["valid"] },
+      form: {
+        type: "object",
+        properties: {
+          valid: {
+            anyOf: [
+              { type: "boolean" },
+              {
+                type: "object",
+                properties: { valid: { type: "boolean" }, message: { type: "string" } },
+                required: ["valid"],
+              },
+            ],
+          },
+        },
+        required: ["valid"],
+      },
     });
-    expect(submitted(result)).toEqual({ name: { type: "string" } });
+    // The regex check runs on a value that's there, though its missing pattern makes it fail.
+    expect(result.submit.properties).toEqual({ name: { type: "string" } });
+    expect(result.submit.required).toEqual(["name"]);
   });
 });
 
@@ -153,7 +179,7 @@ describe("merging uses", () => {
     );
     expect(result.problems[0]?.message).toMatch(/^\/customer is used as an object \(name, whole\) and as \{"type":"string"\}/);
     expect(result.events.go?.properties).toEqual({
-      c: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+      c: { type: "object", properties: { name: { type: "string" } } },
     });
   });
 });
