@@ -49,7 +49,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "mutate": "stryker run",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "example": "npm run build && node examples/end-to-end/run.ts"
   },
   "devDependencies": {
     "@a2ui/web_core": "0.17.0",
