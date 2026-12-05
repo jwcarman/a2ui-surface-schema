@@ -1,7 +1,16 @@
 // The end-to-end example in examples/end-to-end, run on the same cases its script prints, so the example fails the
 // build if it goes stale.
 import { describe, expect, it } from "vitest";
-import { beforeSend, forAgent, prepare, type Prepared, type Surface } from "../examples/end-to-end/server.ts";
+import {
+  beforeSend,
+  forAgent,
+  onAction,
+  prepare,
+  type ActionMessage,
+  type DataModelMessage,
+  type Prepared,
+  type Surface,
+} from "../examples/end-to-end/server.ts";
 import contact from "../examples/end-to-end/surface.json";
 
 /** The prepared contact surface; the test fails here if it doesn't prepare. */
@@ -69,5 +78,60 @@ describe("the end-to-end example", () => {
         { at: "/x", message: "b" },
       ]),
     ).toBe("Your output was refused. Fix these and send it again:\n- /contact: a\n- /x: b");
+  });
+
+  describe("on an action", () => {
+    const action = (changes: Partial<ActionMessage["action"]> = {}): ActionMessage => ({
+      version: "1.0",
+      action: {
+        name: "saveContact",
+        surfaceId: "contact",
+        sourceComponentId: "save",
+        timestamp: "2026-12-05T10:00:00Z",
+        context: { id: "c-1", name: "Ada" },
+        ...changes,
+      },
+    });
+    const form = { name: "Ada", email: "ada@example.com", topics: ["news"], callback: "2026-12-06T09:30:00" };
+    const dataModel = (contact: object = form): DataModelMessage => ({ version: "1.0", surfaces: { contact: { contact } } });
+    const refused = (message: string, at = "/") => ({ ok: false, issues: [{ at, message }] });
+
+    it("takes an action the surface sends", () => {
+      expect(onAction(prepared(), action())).toEqual({ ok: true, value: action().action });
+      expect(onAction(prepared(), action(), dataModel())).toEqual({ ok: true, value: action().action });
+    });
+
+    it("refuses an event the surface never sends", () => {
+      expect(onAction(prepared(), action({ name: "deleteContact" }))).toEqual(
+        refused('The surface sends no "deleteContact" event.'),
+      );
+      expect(onAction(prepared(), action({ name: "toString" }))).toEqual(
+        refused('The surface sends no "toString" event.'),
+      );
+    });
+
+    it("refuses a context missing what the event carries", () => {
+      expect(onAction(prepared(), action({ context: { name: "Ada" } }))).toEqual(
+        refused("must have required property 'id'"),
+      );
+    });
+
+    it("refuses a submitted form that fails its checks", () => {
+      expect(onAction(prepared(), action(), dataModel({ ...form, email: "not-an-email" }))).toEqual(
+        refused('must match format "email"', "/contact/email"),
+      );
+    });
+
+    it("refuses an action for another surface", () => {
+      expect(onAction(prepared(), action({ surfaceId: "billing" }))).toEqual(
+        refused('The action is for surface "billing", not "contact".'),
+      );
+    });
+
+    it("refuses a data model that doesn't hold the surface", () => {
+      expect(onAction(prepared(), action(), { version: "1.0", surfaces: {} })).toEqual(
+        refused('The data model sent has no surface "contact".'),
+      );
+    });
   });
 });

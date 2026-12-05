@@ -113,3 +113,52 @@ function apply(model: Model, update: DataModelUpdate): Model {
 function issues(validate: ValidateFunction): Issue[] {
   return (validate.errors ?? []).map((error) => ({ at: error.instancePath || "/", message: error.message ?? "" }));
 }
+
+/** A renderer-to-agent `action` message: a user's action on a surface. */
+export interface ActionMessage {
+  version: "1.0";
+  action: {
+    name: string;
+    surfaceId: string;
+    sourceComponentId: string;
+    timestamp: string;
+    context: Record<string, unknown>;
+  };
+}
+
+/** The data model a renderer sends with an action when the surface was created with `sendDataModel`. */
+export interface DataModelMessage {
+  version: "1.0";
+  surfaces: Record<string, unknown>;
+}
+
+/**
+ * Checks an action before the agent acts on it: the event must be one the surface sends, with the context it
+ * carries; a data model sent with it must be what the surface submits. Accepted: the action.
+ */
+export function onAction(
+  prepared: Prepared,
+  message: ActionMessage,
+  dataModel?: DataModelMessage,
+): Outcome<ActionMessage["action"]> {
+  const { action } = message;
+  if (action.surfaceId !== prepared.surfaceId) {
+    return refuse(`The action is for surface "${action.surfaceId}", not "${prepared.surfaceId}".`);
+  }
+  // Own properties only, so an action named "toString" isn't taken for an event.
+  const event = Object.hasOwn(prepared.events, action.name) ? prepared.events[action.name] : undefined;
+  if (event === undefined) return refuse(`The surface sends no "${action.name}" event.`);
+  const found = event(action.context) ? [] : issues(event);
+  if (dataModel !== undefined) {
+    if (!Object.hasOwn(dataModel.surfaces, prepared.surfaceId)) {
+      return refuse(`The data model sent has no surface "${prepared.surfaceId}".`);
+    }
+    if (!prepared.submit(dataModel.surfaces[prepared.surfaceId])) found.push(...issues(prepared.submit));
+  }
+  return found.length === 0 ? { ok: true, value: action } : { ok: false, issues: found };
+}
+
+/** Refused, for one reason that applies to the whole message. */
+function refuse(message: string): Outcome<never> {
+  return { ok: false, issues: [{ at: "/", message }] };
+}
