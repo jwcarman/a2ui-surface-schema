@@ -55,6 +55,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The package is built with TypeScript 6.0, and its declarations come from it.
 - **Breaking**: checks constrain `submit` and the contexts of the events their own component sends, not `populate`. A
   form starts out unfilled, so an empty field that a `length`, `regex` or `email` check would refuse is valid data to
   populate it with. A Button's `@checks` disable it until they pass, so its event's context is held to them; another
