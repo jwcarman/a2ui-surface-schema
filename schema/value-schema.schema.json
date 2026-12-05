@@ -97,7 +97,11 @@
     "ComponentExtension": {
       "type": "object",
       "properties": {
-        "binds": { "type": "object", "additionalProperties": { "$ref": "#/$defs/BindAnnotation" } },
+        "binds": {
+          "description": "By prop name, or by a pointer starting with / into the component's literal props, * taking each array item: { \"/items/*/value\": ... }. A pointer key's select, cases and when pointers take the same items as the key's.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/BindAnnotation" }
+        },
         "templates": {
           "description": "A ChildList prop whose template repeats over the records of a bound prop, by name: { \"rowActions\": \"rows\" }. The template's path must be where that prop's records are.",
           "type": "object",

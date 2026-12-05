@@ -5,7 +5,7 @@
 import { checkedCatalog, checkedComponent, checkedFunction, checkedSidecar } from "./annotations.js";
 import { parseTemplate } from "./expression.js";
 import { refusal } from "./regex.js";
-import { baseOf, matchAll, pathKeys, pointerOf, valueAt } from "./pointer.js";
+import { baseOf, matchAll, pathKeys, pointerOf, valueAt, type Match } from "./pointer.js";
 import { arrayNode, checkedFor, eventSchema, insert, leaf, lookup, mergeConstraints, objectNode } from "./tree.js";
 import { populateSchema } from "./tree.js";
 import { submitSchema, unresolvedPaths } from "./tree.js";
@@ -324,6 +324,26 @@ interface Scope {
   /** Relative paths are read against this (a template's items: `/items/*`). */
   base: string;
   component: SurfaceComponent;
+  /** The bound values the component's annotations type. */
+  claimed: ReadonlySet<unknown>;
+}
+
+/**
+ * The values a bind key reaches: a key starting with `/` is a pointer into the component's literal props, `*`
+ * taking each item; any other key names a prop.
+ */
+function boundBy(component: SurfaceComponent, key: string): Match[] {
+  // Stryker disable next-line ArrayDeclaration: a bind's own pointers have no `*` to take an index.
+  return key.startsWith("/") ? matchAll(component, key) : [{ value: ownEntry(component, key), stars: [] }];
+}
+
+/** A pointer with each `*` the index it took. */
+function concrete(pointer: string, stars: number[]): string {
+  let star = 0;
+  return pointer
+    .split("/")
+    .map((segment) => (segment === "*" ? String(stars[star++]) : segment))
+    .join("/");
 }
 
 class Walk {
@@ -469,18 +489,24 @@ class Walk {
       });
       return;
     }
-    const scope: Scope = { base, component };
+    const claimed = new Set<unknown>();
+    const scope: Scope = { base, component, claimed };
     const props = this.propsOf(schema);
     const { binds, templates } = this.componentOf(component.component, schema);
     const checkable = "@checks" in props;
-    for (const [name, value] of Object.entries(component)) {
-      if (name === "id" || name === "component") continue;
-      const annotation = ownEntry(binds, name);
-      if (annotation !== undefined && isDynamic(value)) {
-        const literals = { values: component, defaults: this.defaultsOf(schema) };
-        this.annotated(scope, `${component.id}.${name}`, value, annotation, literals, checkable && name === "value");
-        continue;
+    const literals = { values: component, defaults: this.defaultsOf(schema) };
+    for (const [key, annotation] of Object.entries(binds)) {
+      for (const match of boundBy(component, key)) {
+        // A value written out is walked as the catalog declares it.
+        if (!isDynamic(match.value)) continue;
+        claimed.add(match.value);
+        const source = key.startsWith("/") ? `${component.id}${concrete(key, match.stars)}` : `${component.id}.${key}`;
+        this.annotated(scope, source, match.value, annotation, literals, checkable && key === "value", match.stars);
       }
+    }
+    for (const [name, value] of Object.entries(component)) {
+      // A prop an annotation types is walked as the annotation says.
+      if (name === "id" || name === "component" || claimed.has(value)) continue;
       const shape = ownEntry(props, name);
       if (shape === undefined) {
         this.problems.push({
@@ -631,6 +657,8 @@ class Walk {
     annotation: BindAnnotation,
     literals: Literals,
     edits = false,
+    // Stryker disable next-line ArrayDeclaration: a bind's own pointers have no `*` to take an index.
+    stars: number[] = [],
   ): void {
     if (isCall(value)) {
       this.walkCall(scope, value);
@@ -656,8 +684,7 @@ class Walk {
       node.reads = true;
       node.writes = use.writes;
     } else {
-      // Stryker disable next-line ArrayDeclaration: a bind's own pointers have no `*` to take an index.
-      node = leaf(this.typeOf(annotation, literals, []), use, annotation.nullable ?? false);
+      node = leaf(this.typeOf(annotation, literals, stars), use, annotation.nullable ?? false);
       node.constraints = this.constraints(annotation.constraints ?? {}, literals);
     }
     this.add(scope, value["@path"], node);
@@ -895,6 +922,8 @@ class Walk {
 
   /** A bindable prop's value: a binding holds the prop's type; a function call types its own arguments. */
   dynamic(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
+    // A value inside a literal that a pointer bind key annotates (a DataList fact's) is typed as it says.
+    if (scope.claimed.has(value)) return;
     if (isBinding(value)) {
       this.add(scope, value["@path"], leaf(schema, { source: scope.component.id, reads: true, writes }));
     } else if (isCall(value)) {
@@ -1174,9 +1203,12 @@ class Walk {
         component: scope.component.id,
         message: `${scope.component.id} binds a value the catalog says must be written literally.`,
       });
-    } else if (Array.isArray(value) && schema.items !== undefined) {
-      const items = this.shape(schema.items as JsonSchema);
-      for (const item of value) this.walkValue(scope, item, items, writes);
+    } else if (Array.isArray(value)) {
+      // The first part that declares items types them (a DataList's list of facts, beside its DataBinding).
+      const items = this.literalParts(schema).find((part) => part.items !== undefined)?.items;
+      if (items === undefined) return;
+      const shape = this.shape(items as JsonSchema);
+      for (const item of value) this.walkValue(scope, item, shape, writes);
     } else if (isObject(value)) {
       const declared = this.literalProps(schema);
       for (const [name, item] of Object.entries(value)) {
@@ -1186,16 +1218,19 @@ class Walk {
     }
   }
 
-  /** A literal object's props: its schema's own, and each `oneOf`/`anyOf` branch's (an Icon's `{svgPath}`). */
-  literalProps(schema: JsonSchema): Record<string, JsonSchema> {
-    // A branch that isn't a schema (or a oneOf that isn't a list) adds none.
+  /** A literal's schema, and each of its `oneOf`/`anyOf` branches, a local reference resolved. */
+  literalParts(schema: JsonSchema): JsonSchema[] {
+    // A branch that isn't a schema (or a oneOf that isn't a list) is no part.
     const branches = [schema.oneOf, schema.anyOf].flat().filter(isObject);
+    return [schema, ...branches].map((part) => this.local(part) ?? part);
+  }
+
+  /** A literal object's props: its schema's own, and each branch's (an Icon's `{svgPath}`). */
+  literalProps(schema: JsonSchema): Record<string, JsonSchema> {
     const props: Record<string, JsonSchema> = {};
-    for (const part of [schema, ...branches]) {
-      const resolved = this.local(part) ?? part;
-      // A part with no properties adds none.
-      Object.assign(props, resolved.properties as Record<string, JsonSchema> | undefined);
-    }
+    // A part with no properties adds none.
+    for (const part of this.literalParts(schema))
+      Object.assign(props, part.properties as Record<string, JsonSchema> | undefined);
     return props;
   }
 

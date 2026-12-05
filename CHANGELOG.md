@@ -22,6 +22,10 @@ All notable changes to this project are documented in this file. The format foll
   from `min` to `max`;
   `ChoicePicker.value` takes its options' values. Every example A2UI publishes with the catalog derives with it
   cleanly, and the tests check that.
+- **Bind keys may be pointers** into a component's literal props: `"/items/*/value"` types the binding in each of a
+  DataList's facts, and its `select`, `cases` and `when` pointers' `*`s take the same fact
+  (`"select": "/items/*/format"`), so each fact's value is typed by its own format. A key without a leading `/` still
+  names a prop.
 - **`when`** on an annotation or a field rule: ordered rules, each matching literal props by pointer, the first that
   matches picking the type. A type picked by more than one prop, as a DateTimeInput's `enableDate` and `enableTime`
   pick a date, a time or both. With `select` too, it's an `invalidAnnotation` problem (a new `ProblemCode`).
@@ -83,6 +87,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - A path inside a literal object whose schema is a `oneOf` or `anyOf` (an Icon's `{ "svgPath": { "@path": "/shape" } }`)
   is read, and so is one inside a literal given to an annotated prop or function arg. Both were skipped.
+- A binding inside a literal list given to a bindable prop (a DataList's `items`, `anyOf: [<list of facts>,
+  DataBinding]`) is typed by the catalog, as one in a plain list is. It was skipped.
 - A bindable prop written as a `oneOf` union, as the basic catalog writes `Icon.name`
   (`oneOf: [<icon names>, { svgPath }, DataBinding]`), can be bound. Only `anyOf` was read as a union, so binding it
   was an `unexpectedBinding` problem. A literal written out for such a prop, in either form, still has the paths

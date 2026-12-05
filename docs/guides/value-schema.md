@@ -117,6 +117,20 @@ Put the most specific rule first: with both flags set, the first rule picks, bef
 with both `when` and `select` is an `invalidAnnotation` problem. A field rule takes `when` too, its `*`s taking the
 same items as its `name`'s.
 
+### Values inside a literal
+
+A key starting with `/` is a pointer into the component's literal props, `*` taking each array item, instead of a
+prop's name. It types each binding it reaches, and its `select`, `cases` and `when` pointers' `*`s take the same item
+as the key's, as a field rule's take its `name`'s. A value written out where a binding could be is walked as the
+catalog declares it. A DataList whose facts each say how their value reads:
+
+```json
+"binds": { "/items/*/value": { "select": "/items/*/format",
+                               "cases": { "money": "money", "phone": "phone" }, "default": "text" } }
+```
+
+A list bound as a whole has no items for the key to reach, and is typed as the catalog declares it.
+
 ### Catalog defaults
 
 A pointer to a top-level prop the surface leaves out reaches that prop's `default` in the catalog, when the catalog
