@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **`eventContextsDiffer`**: one event name sent with contexts of different keys, or a key holding different types,
+  is a problem, since a handler takes one shape. Contexts that differ only in literal values are one shape. Under
+  `problems: "collect"` the event's schema still accepts any of them.
+- **`templates`** in a component's annotation names, for a `ChildList` prop, the bound prop whose records its template
+  repeats over (`{ "rowActions": "rows" }`): a table's row actions as an A2UI template. A template path that isn't
+  where the records are (`/jobs/data` for a page at `/jobs`) is a `templatePathMismatch` problem naming the path to
+  write.
+
+### Fixed
+
+- An event context reading a path that a conflicting use kept out of the data model is typed `{}` instead of failing.
+
 ### Changed
 
 - **Breaking**: the extension's key is `com_jwcarman_valueSchema`, not `valueSchema`, on the catalog and on each

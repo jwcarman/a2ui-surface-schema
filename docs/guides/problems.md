@@ -34,6 +34,8 @@ interface Problem {
 | `unknownFunction` | a function call the catalog doesn't define |
 | `unknownValueType` | an annotation's type that no value type answers to |
 | `sidecarMismatch` | a sidecar for a different catalog |
+| `eventContextsDiffer` | one event name sent with contexts of different keys or types |
+| `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
 
 ## Deciding for yourself
 
@@ -57,3 +59,5 @@ What "as well as the input allows" means for each code:
 - `unknownFunction`: the call's arguments are still walked, typed `{}`, and its return is `{}`.
 - `unknownValueType`: the type is `{}`.
 - `sidecarMismatch`: the sidecar is ignored.
+- `eventContextsDiffer`: the event's schema accepts any of its contexts (`anyOf`).
+- `templatePathMismatch`: the template is still walked over the path it names.

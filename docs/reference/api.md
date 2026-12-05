@@ -70,7 +70,8 @@ interface Problem {
 
 type ProblemCode =
   | "conflictingTypes" | "unknownComponent" | "missingChild" | "undeclaredProp" | "unexpectedBinding"
-  | "outsideTemplate" | "emptyPath" | "unknownFunction" | "unknownValueType" | "sidecarMismatch";
+  | "outsideTemplate" | "emptyPath" | "unknownFunction" | "unknownValueType" | "sidecarMismatch"
+  | "eventContextsDiffer" | "templatePathMismatch";
 ```
 
 [Unexpected Input](../guides/problems.md) says what each code means.
@@ -125,6 +126,8 @@ interface CatalogExtension {
 /** `metadata.extensions.com_jwcarman_valueSchema` on a component. */
 interface ComponentExtension {
   binds?: Record<string, BindAnnotation>;
+  /** A ChildList prop whose template repeats over a bound prop's records, by name: { "rowActions": "rows" }. */
+  templates?: Record<string, string>;
 }
 
 /** What one bindable prop's path holds. */

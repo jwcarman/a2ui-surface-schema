@@ -43,6 +43,9 @@ comes back.
   `object`). `@index` is a non-negative integer.
 - An event name sent from two places with different contexts gets `anyOf` of both. The same context sent twice is one
   schema.
+- A handler takes one shape of context, so contexts of different keys, or a key holding different types, are an
+  `eventContextsDiffer` problem. Contexts that differ only in their literal values (`{ "page": 1 }` and
+  `{ "page": 2 }`) are one shape, and so are an untyped value and a typed one, or an integer and a number.
 
 An action that is a `functionCall` runs on the client and sends no event, so it gets no schema here, but the paths its
 arguments read are still typed.

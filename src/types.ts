@@ -58,6 +58,11 @@ export interface BindAnnotation {
 /** `metadata.extensions.com_jwcarman_valueSchema` on a catalog component. */
 export interface ComponentExtension {
   binds?: Record<string, BindAnnotation>;
+  /**
+   * A `ChildList` prop whose template repeats over the records of a bound prop, by name: `{ "rowActions": "rows" }`.
+   * The template's `path` must be where that prop's records are (`/jobs/data` when `rows` binds a page at `/jobs`).
+   */
+  templates?: Record<string, string>;
 }
 
 /** `metadata.extensions.com_jwcarman_valueSchema` on the catalog itself. */
@@ -113,7 +118,11 @@ export type ProblemCode =
   /** A type reference no value type answers to. */
   | "unknownValueType"
   /** A sidecar for a different catalog. */
-  | "sidecarMismatch";
+  | "sidecarMismatch"
+  /** One event name sent with contexts of different keys or types. */
+  | "eventContextsDiffer"
+  /** A template that repeats over somewhere other than the records it is declared to repeat over. */
+  | "templatePathMismatch";
 
 export interface Problem {
   code: ProblemCode;
@@ -130,7 +139,8 @@ export interface SurfaceSchema {
   submit: JsonSchema;
   /**
    * What each event carries back, by event name: its context, as the renderer resolves it. A name sent from two places
-   * with different contexts accepts either.
+   * with different contexts accepts either; contexts of different keys or types are also an `eventContextsDiffer`
+   * problem.
    */
   events: Record<string, JsonSchema>;
   /** Paths whose type nothing pins down (`{}`); an annotation would tighten each. */

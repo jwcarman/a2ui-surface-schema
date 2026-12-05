@@ -137,7 +137,7 @@ describe("events", () => {
     });
   });
 
-  it("read a template's item, keep literals exact, type a call by its return, and accept either of two contexts", () => {
+  it("read a template's item, keep literals exact, type a call by its return, and report two contexts but accept either", () => {
     const { events, problems } = surfaceSchema(catalog, [
       { id: "root", component: "Column", children: ["people", "help"] },
       { id: "people", component: "List", children: { componentId: "row", path: "/people" } },
@@ -161,8 +161,16 @@ describe("events", () => {
       },
       { id: "helpLabel", component: "Text", text: "Help" },
       { id: "help", component: "Button", child: "helpLabel", action: { event: { name: "open", context: { kind: "help" } } } },
+    ], { problems: "collect" });
+    expect(problems).toEqual([
+      {
+        code: "eventContextsDiffer",
+        component: "help",
+        message:
+          '"open" is sent with different contexts: { id: any, kind: string, title: string } by open, { kind: string } by help; ' +
+          "give each its own event name.",
+      },
     ]);
-    expect(problems).toEqual([]);
     expect(events.open).toEqual({
       ...header,
       anyOf: [

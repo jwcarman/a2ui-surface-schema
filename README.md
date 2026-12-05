@@ -24,7 +24,8 @@ the data model have? You get three kinds of JSON Schema:
   required.
 - **events**: one per event name, for the context the renderer sends back when the user acts. Each has exactly the
   context's keys: a bound value typed as the surface's data types it, a literal as that exact value, a function
-  call by its declared return type. A name sent from two places with different contexts accepts either.
+  call by its declared return type. A name sent from two places with different contexts accepts either, but a
+  handler takes one shape, so contexts of different keys or types are a problem (`eventContextsDiffer`).
 
 Use them to validate what flows through a surface on your server: the agent's `updateDataModel` payloads going in
 (populate), and the action contexts coming back (events). A2UI's own `@checks` check one field at a time on the client; this
@@ -62,6 +63,8 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 | `unknownFunction` | a function call the catalog doesn't define |
 | `unknownValueType` | an annotation's type that no value type answers to |
 | `sidecarMismatch` | a sidecar for a different catalog |
+| `eventContextsDiffer` | one event name sent with contexts of different keys or types |
+| `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
 
 To decide for yourself, pass `{ problems: "collect" }`: nothing is thrown, `problems` comes back beside schemas made
 as well as the input allows, and you can be as loud as you like about the codes that matter to you.
@@ -167,6 +170,17 @@ or a value type whose schema marks the record with `{"$record": true}`.
 
 A field with no type (the last rule) must be present, typed by any other use of it.
 
+**Templates over another prop's records**: a table's row actions as a `ChildList` template, one copy per row, whose
+relative paths read that row. `templates` names the prop its template must repeat over, so a path that misses the
+rows is a `templatePathMismatch` problem:
+
+```json
+"com_jwcarman_valueSchema": { "binds": { "rows": { "container": "page", "fields": [ ... ] } },
+                              "templates": { "rowActions": "rows" } }
+```
+
+With `rows` bound to `/jobs`, the template must be `{ "componentId": ..., "path": "/jobs/data" }`.
+
 When two uses of a path meet, they must agree on the type; a leaf is nullable only if every use allows null; bounds
 keep the tighter value; and an untyped use (`{}`) takes the other's type.
 
@@ -177,8 +191,6 @@ API, and it may well change once the first real catalog (roux's) adopts the `val
 
 - parity with roux's `surfaceTypes` test suite;
 - a validation helper wrapping a validator around the schemas;
-- roux's own row actions (a DataTable's `actions` send row fields, not A2UI `Action`s), so they get no event schema
-  yet.
 
 ## Development
 

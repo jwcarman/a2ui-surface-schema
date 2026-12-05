@@ -80,7 +80,12 @@
     "ComponentExtension": {
       "type": "object",
       "properties": {
-        "binds": { "type": "object", "additionalProperties": { "$ref": "#/$defs/BindAnnotation" } }
+        "binds": { "type": "object", "additionalProperties": { "$ref": "#/$defs/BindAnnotation" } },
+        "templates": {
+          "description": "A ChildList prop whose template repeats over the records of a bound prop, by name: { \"rowActions\": \"rows\" }. The template's path must be where that prop's records are.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
       },
       "additionalProperties": false
     },

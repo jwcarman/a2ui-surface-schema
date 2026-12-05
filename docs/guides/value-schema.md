@@ -117,6 +117,38 @@ one above) still makes the field required, typed by any other use of it.
 With the `page` type from above, `"container": "page"` makes the path hold
 `{ "data": [record, ...], "pagination": {...} }`, with `data` and `pagination` required because the type requires them.
 
+## Templates over another prop's records
+
+A table's row actions are best written the A2UI way: a `ChildList` template, one copy per row, whose relative paths
+(and `@index`) read that row. The surface then names the rows twice, once in the bound prop and once in the template's
+`path`, and a path that misses them is easy to write. `templates` names, for a `ChildList` prop, the bound prop whose
+records its template repeats over:
+
+```json
+"DataTable": {
+  "properties": { "rows": { "$ref": "common_types.json#/$defs/DynamicValue" },
+                  "columns": { "type": "array" },
+                  "rowActions": { "$ref": "common_types.json#/$defs/ChildList" } },
+  "metadata": { "extensions": { "com_jwcarman_valueSchema": {
+    "binds": { "rows": { "container": "page", "fields": [ { "name": "/columns/*/field", "default": "text" } ] } },
+    "templates": { "rowActions": "rows" }
+  } } }
+}
+```
+
+The template must repeat over where the records are: the bound path itself, or, for a container, the array inside it
+that holds them (`/jobs/data` for a page bound to `/jobs`). Anywhere else is a `templatePathMismatch` problem, whose
+message names the path to write. Nothing is checked when the prop isn't bound, the template is a list of ids, or the
+container holds no array of records.
+
+```json
+{ "id": "jobs", "component": "DataTable", "rows": { "@path": "/jobs" },
+  "columns": [ { "header": "Customer", "field": "customer" } ],
+  "rowActions": { "componentId": "complete", "path": "/jobs/data" } },
+{ "id": "complete", "component": "Button", "child": "complete-label",
+  "action": { "event": { "name": "completeJob", "context": { "id": { "@path": "id" } } } } }
+```
+
 ## Sidecars
 
 The same annotations can live outside the catalog, in a file keyed by `catalogId`:

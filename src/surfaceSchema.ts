@@ -85,8 +85,45 @@ type ContextValue = { keys: string[] } | { schema: JsonSchema };
 
 interface SentEvent {
   name: string;
+  /** The component that sends it, to name in a problem. */
+  component: string;
   context: Record<string, ContextValue>;
 }
+
+/** A JSON value's type, as JSON Schema names it. */
+function jsonType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+/** The types a context value's schema allows, for comparing contexts: integer is a number, none at all is any. */
+function typesOf(schema: JsonSchema): Set<string> {
+  if ("const" in schema) return new Set([jsonType(schema.const)]);
+  return new Set([schema.type ?? []].flat().map((type) => (type === "integer" ? "number" : String(type))));
+}
+
+/** A context's keys and the types each may hold. */
+type Shaped = Map<string, Set<string>>;
+
+/** Two values a handler can take as one: either is untyped, or they share a type (a nullable string and a string). */
+const overlap = (left: Set<string>, right: Set<string>): boolean =>
+  left.size === 0 || right.size === 0 || [...left].some((type) => right.has(type));
+
+/** Two contexts a handler can take as one: the same keys, each holding a type both allow. */
+function sameShape(left: Shaped, right: Shaped): boolean {
+  if (left.size !== right.size) return false;
+  for (const [key, types] of left) {
+    const other = right.get(key);
+    if (other === undefined || !overlap(types, other)) return false;
+  }
+  return true;
+}
+
+const typeText = (types: Set<string>): string => (types.size === 0 ? "any" : [...types].join(" | "));
+
+const shapeText = (shape: Shaped): string =>
+  shape.size === 0 ? "{}" : `{ ${[...shape].map(([key, types]) => `${key}: ${typeText(types)}`).join(", ")} }`;
 
 /** The JSON Schema keywords two bound arguments give, where each is a number. */
 function bounds(args: Json, min: string, max: string): JsonSchema {
@@ -218,6 +255,7 @@ class Walk {
       // Without an annotation, an input's `value` is the one prop the user edits.
       this.walkValue(scope, value, shape, checkable && name === "value");
     }
+    this.checkTemplates(scope, this.templatesOf(component.component, schema), binds);
   }
 
   // Annotations.
@@ -226,6 +264,44 @@ class Walk {
     const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
     const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
     return { ...side?.binds, ...own?.binds };
+  }
+
+  templatesOf(name: string, schema: CatalogDocument["components"][string]): Record<string, string> {
+    const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
+    const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
+    return { ...side?.templates, ...own?.templates };
+  }
+
+  /** A template declared to repeat over a bound prop's records must repeat over where they are. */
+  checkTemplates(scope: Scope, templates: Record<string, string>, binds: Record<string, BindAnnotation>): void {
+    const component = scope.component;
+    for (const [prop, over] of Object.entries(templates)) {
+      const template = ownEntry(component, prop);
+      const bound = ownEntry(component, over);
+      if (!isObject(template) || typeof template.path !== "string" || !isBinding(bound)) continue;
+      const annotation = ownEntry(binds, over);
+      const records = annotation?.fields === undefined ? [] : this.recordsAt(annotation.container ?? "one");
+      const rows = this.quietKeys(scope, bound["@path"]);
+      const repeats = this.quietKeys(scope, template.path);
+      if (records === undefined || rows === undefined || repeats === undefined) continue;
+      const expected = `/${[...rows, ...records].join("/")}`;
+      if (expected === `/${repeats.join("/")}`) continue;
+      this.problems.push({
+        code: "templatePathMismatch",
+        component: component.id,
+        path: template.path,
+        message:
+          `${component.id} repeats ${prop} over "${template.path}", but its ${over} are at "${expected}"; ` +
+          `write "path": "${expected}".`,
+      });
+    }
+  }
+
+  /** Where in a container the records' array is: none when it holds no array of them. */
+  recordsAt(container: TypeRef): string[] | undefined {
+    if (container === "array") return [];
+    if (container === "one") return undefined;
+    return recordArray(this.resolve(container));
   }
 
   /** The type a `select`/`cases` pair (or a fixed `type`) gives, for the item `stars` picks. */
@@ -490,7 +566,7 @@ class Walk {
         const found = this.contextValue(scope, item);
         if (found !== undefined) context[key] = found;
       }
-      this.sent.push({ name: event.name, context });
+      this.sent.push({ name: event.name, component: scope.component.id, context });
     }
     if (isCall(action?.functionCall)) this.walkCall(scope, action.functionCall);
   }
@@ -517,18 +593,32 @@ class Walk {
     return { ...ownEntry(RETURNS, String(declared)) };
   }
 
-  /** Each event's context as JSON Schema: exactly its keys, each typed as the surface's data types it. */
+  /**
+   * Each event's context as JSON Schema: exactly its keys, each typed as the surface's data types it. One name sent
+   * with contexts of different keys or types is a problem: a handler takes one shape.
+   */
   events(): Record<string, JsonSchema> {
-    const byName = new Map<string, JsonSchema[]>();
-    for (const { name, context } of this.sent) {
+    const byName = new Map<string, { schemas: JsonSchema[]; shapes: { shape: Shaped; component: string }[] }>();
+    for (const { name, component, context } of this.sent) {
       const schema = this.contextSchema(context);
-      const seen = byName.get(name) ?? [];
-      if (!seen.some((other) => JSON.stringify(other) === JSON.stringify(schema))) seen.push(schema);
+      const seen = byName.get(name) ?? { schemas: [], shapes: [] };
+      if (!seen.schemas.some((other) => JSON.stringify(other) === JSON.stringify(schema))) seen.schemas.push(schema);
+      const properties = schema.properties as Record<string, JsonSchema>;
+      const shape: Shaped = new Map(Object.entries(properties).map(([key, value]) => [key, typesOf(value)]));
+      if (!seen.shapes.some((other) => sameShape(other.shape, shape))) seen.shapes.push({ shape, component });
       byName.set(name, seen);
     }
     const events: Record<string, JsonSchema> = {};
-    for (const [name, schemas] of byName) {
+    for (const [name, { schemas, shapes }] of byName) {
       events[name] = schemas.length === 1 ? (schemas[0] as JsonSchema) : { anyOf: schemas };
+      if (shapes.length > 1) {
+        const listed = shapes.map(({ shape, component }) => `${shapeText(shape)} by ${component}`).join(", ");
+        this.problems.push({
+          code: "eventContextsDiffer",
+          component: (shapes[1] as { component: string }).component,
+          message: `"${name}" is sent with different contexts: ${listed}; give each its own event name.`,
+        });
+      }
     }
     return events;
   }
@@ -541,8 +631,10 @@ class Walk {
   }
 
   contextValueSchema(value: ContextValue): JsonSchema {
-    // Every path a context reads was put in the tree as the context was read.
-    return "schema" in value ? value.schema : populateSchema(lookup(this.root, value.keys) as Node);
+    if ("schema" in value) return value.schema;
+    // Every path a context reads was put in the tree as it was read, unless a conflicting use (reported) kept it out.
+    const node = lookup(this.root, value.keys);
+    return node === undefined ? {} : populateSchema(node);
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
@@ -632,6 +724,13 @@ class Walk {
     this.add(scope, target["@path"], node);
   }
 
+  /** A path's keys, or none when it is one the walk reports (relative outside a template, naming nothing). */
+  quietKeys(scope: Scope, path: string): string[] | undefined {
+    if (!path.startsWith("/") && scope.base === "") return undefined;
+    const keys = pathKeys(path, scope.base);
+    return keys.length === 0 ? undefined : keys;
+  }
+
   add(scope: Scope, path: string, node: Node): void {
     const keys = this.keys(scope, path);
     if (keys !== undefined) this.root = insert(this.root, keys, node, this.problems);
@@ -658,6 +757,17 @@ class Walk {
   }
 }
 
+/** The keys to the array whose items are a container's records (`{"$record": true}`), if it has one. */
+function recordArray(schema: JsonSchema): string[] | undefined {
+  if (schema.type === "array" && isObject(schema.items) && schema.items.$record === true) return [];
+  if (schema.type !== "object" || !isObject(schema.properties)) return undefined;
+  for (const [key, property] of Object.entries(schema.properties)) {
+    const inner = recordArray(property as JsonSchema);
+    if (inner !== undefined) return [key, ...inner];
+  }
+  return undefined;
+}
+
 /** The check in `[not(required(x)), check(x)]`, when both name the same path; otherwise undefined. */
 function emptyOr(values: unknown): { "@call": string; args?: Json } | undefined {
   if (!Array.isArray(values) || values.length !== 2) return undefined;
@@ -682,13 +792,15 @@ export function surfaceSchema(
 ): SurfaceSchema {
   const walk = new Walk(catalog, components, options);
   walk.run(components);
+  // Events are typed once every use of a path is known, and comparing them can find problems too.
+  const events = walk.events();
   if (walk.problems.length > 0 && options.problems !== "collect") throw new SurfaceSchemaError(walk.problems);
   const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
   return {
     populate: { ...header, ...populateSchema(walk.root) },
     submit: { ...header, ...submitSchema(walk.root) },
     events: Object.fromEntries(
-      Object.entries(walk.events()).map(([name, schema]) => [name, { ...header, ...schema }]),
+      Object.entries(events).map(([name, schema]) => [name, { ...header, ...schema }]),
     ),
     unresolved: unresolvedPaths(walk.root),
     problems: walk.problems,
