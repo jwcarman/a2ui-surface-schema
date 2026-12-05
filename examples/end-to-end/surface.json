@@ -1,0 +1,65 @@
+{
+  "surfaceId": "contact",
+  "components": [
+    {
+      "id": "root",
+      "component": "Column",
+      "children": ["heading", "reference", "name", "email", "topics", "callback", "save"]
+    },
+    { "id": "heading", "component": "Text", "text": { "@path": "/contact/displayName" } },
+    { "id": "reference", "component": "Text", "text": { "@path": "/contact/id" } },
+    {
+      "id": "name",
+      "component": "TextField",
+      "label": "Name",
+      "value": { "@path": "/contact/name" },
+      "@checks": [
+        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } }, "message": "Required" },
+        {
+          "condition": { "@call": "length", "args": { "value": { "@path": "/contact/name" }, "max": 80 } },
+          "message": "At most 80 characters"
+        }
+      ]
+    },
+    {
+      "id": "email",
+      "component": "TextField",
+      "label": "Email",
+      "value": { "@path": "/contact/email" },
+      "@checks": [
+        { "condition": { "@call": "email", "args": { "value": { "@path": "/contact/email" } } }, "message": "Not an email" }
+      ]
+    },
+    {
+      "id": "topics",
+      "component": "ChoicePicker",
+      "label": "Topics",
+      "variant": "multipleSelection",
+      "options": [
+        { "label": "News", "value": "news" },
+        { "label": "Offers", "value": "offers" }
+      ],
+      "value": { "@path": "/contact/topics" }
+    },
+    {
+      "id": "callback",
+      "component": "DateTimeInput",
+      "label": "Call me back",
+      "enableDate": true,
+      "enableTime": true,
+      "value": { "@path": "/contact/callback" }
+    },
+    { "id": "saveLabel", "component": "Text", "text": "Save" },
+    {
+      "id": "save",
+      "component": "Button",
+      "child": "saveLabel",
+      "action": {
+        "event": {
+          "name": "saveContact",
+          "context": { "id": { "@path": "/contact/id" }, "name": { "@path": "/contact/name" } }
+        }
+      }
+    }
+  ]
+}
