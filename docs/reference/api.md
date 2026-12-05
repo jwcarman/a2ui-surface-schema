@@ -94,7 +94,7 @@ type JsonSchema = { [keyword: string]: unknown };
 interface CatalogDocument {
   catalogId: string;
   components: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }>;
-  functions?: Record<string, JsonSchema>;
+  functions?: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: FunctionExtension } } }>;
   $defs?: Record<string, JsonSchema>;
   metadata?: { extensions?: { com_jwcarman_valueSchema?: CatalogExtension } };
 }
@@ -130,6 +130,11 @@ interface ComponentExtension {
   templates?: Record<string, string>;
 }
 
+/** `metadata.extensions.com_jwcarman_valueSchema` on a function: its args' annotations, by arg name. */
+interface FunctionExtension {
+  args?: Record<string, BindAnnotation>;
+}
+
 /** What one bindable prop's path holds. */
 interface BindAnnotation {
   type?: TypeRef;
@@ -158,5 +163,6 @@ interface FieldRule {
 interface Sidecar extends CatalogExtension {
   catalogId: string;
   components?: Record<string, ComponentExtension>;
+  functions?: Record<string, FunctionExtension>;
 }
 ```

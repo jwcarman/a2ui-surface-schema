@@ -7,6 +7,7 @@ export type {
   CatalogExtension,
   ComponentExtension,
   FieldRule,
+  FunctionExtension,
   JsonSchema,
   Mode,
   Options,

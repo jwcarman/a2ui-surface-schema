@@ -20,7 +20,10 @@ export type Leaf = Use & {
   kind: "leaf";
   schema: JsonSchema;
   nullable: boolean;
+  /** What the value is: an annotation's constraints, which hold wherever the value is. */
   constraints: JsonSchema;
+  /** What a check requires of it: these hold only on what a submit sends, since a field starts out unfilled. */
+  checks: JsonSchema;
 };
 export type ObjectNode = Use & { kind: "object"; props: Map<string, Node> };
 /** An array of items, or (`keyed`) an object whose every value is an item: a map by id. */
@@ -37,7 +40,7 @@ const noUse = (source: string): Use => ({
 
 export function leaf(schema: JsonSchema, use: Partial<Use> & { source: string }, nullable = false): Leaf {
   const { source, ...rest } = use;
-  return { ...noUse(source), ...rest, kind: "leaf", schema, nullable, constraints: {} };
+  return { ...noUse(source), ...rest, kind: "leaf", schema, nullable, constraints: {}, checks: {} };
 }
 
 export function objectNode(source: string, use: Partial<Use> = {}): ObjectNode {
@@ -86,15 +89,72 @@ function nullableOf(a: Leaf, b: Leaf): boolean {
   return a.nullable && b.nullable;
 }
 
-/** Two leaves as one, when their types agree (or one pins nothing down); constraints from both hold. */
+const jsonType = (value: unknown): string => {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+};
+
+/**
+ * The JSON types a schema allows: its `type`s, its `const`'s or `enum`'s value types, or its `anyOf`/`oneOf` members'.
+ * Undefined when it says none of those.
+ */
+function typesOf(schema: JsonSchema): Set<string> | undefined {
+  if (schema.type !== undefined) return new Set([schema.type].flat().map(String));
+  if ("const" in schema) return new Set([jsonType(schema.const)]);
+  if (Array.isArray(schema.enum)) return new Set(schema.enum.map(jsonType));
+  const members = [schema.anyOf, schema.oneOf].find(Array.isArray) as JsonSchema[] | undefined;
+  if (members === undefined) return undefined;
+  const all = new Set<string>();
+  for (const member of members) {
+    const types = typesOf(member);
+    if (types === undefined) return undefined;
+    for (const type of types) all.add(type);
+  }
+  return all;
+}
+
+/** A type another allows: the same one, or an integer where a number is allowed. */
+const within = (type: string, types: Set<string>): boolean =>
+  types.has(type) || (type === "integer" && types.has("number"));
+
+/** Every type `inner` allows is within `outer`. */
+const allWithin = (inner: Set<string>, outer: Set<string>): boolean => [...inner].every((type) => within(type, outer));
+
+/** Some value both allow; an unknown type allows anything. */
+function shareAValue(a: Set<string> | undefined, b: Set<string> | undefined): boolean {
+  if (a === undefined || b === undefined) return true;
+  return [...a].some((type) => within(type, b)) || [...b].some((type) => within(type, a));
+}
+
+/** Only a `type`: `{ "type": "string" }`. */
+const isBare = (schema: JsonSchema): boolean => Object.keys(schema).length === 1 && "type" in schema;
+
+/**
+ * Two types as one, when some value has both: the narrower when the other is a bare type it is within, else both
+ * (`allOf`). Undefined when they share no value.
+ */
+function refine(a: JsonSchema, b: JsonSchema): JsonSchema | undefined {
+  if (JSON.stringify(a) === JSON.stringify(b)) return a;
+  const aTypes = typesOf(a);
+  const bTypes = typesOf(b);
+  if (!shareAValue(aTypes, bTypes)) return undefined;
+  if (isBare(a) && bTypes !== undefined && allWithin(bTypes, aTypes as Set<string>)) return b;
+  if (isBare(b) && aTypes !== undefined && allWithin(aTypes, bTypes as Set<string>)) return a;
+  return { allOf: [a, b] };
+}
+
+/** Two leaves as one, when some value has both types (or one pins nothing down); constraints from both hold. */
 function mergeLeaves(a: Leaf, b: Leaf, use: Use): Leaf | undefined {
-  if (!isAny(a) && !isAny(b) && !sameSchema(a, b)) return undefined;
+  const schema = isAny(a) ? b.schema : isAny(b) ? a.schema : refine(a.schema, b.schema);
+  if (schema === undefined) return undefined;
   return {
     ...use,
     kind: "leaf",
-    schema: isAny(a) ? b.schema : a.schema,
+    schema,
     nullable: nullableOf(a, b),
     constraints: mergeConstraints(a.constraints, b.constraints),
+    checks: mergeConstraints(a.checks, b.checks),
   };
 }
 
@@ -156,8 +216,6 @@ export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
   return { ...a, ...use };
 }
 
-const sameSchema = (a: Leaf, b: Leaf): boolean => JSON.stringify(a.schema) === JSON.stringify(b.schema);
-
 function describe(node: Node): string {
   if ((node as ArrayNode).keyed) return "a map";
   if (node.kind !== "leaf") return `an ${node.kind}`;
@@ -181,9 +239,9 @@ export function insert(root: ObjectNode, keys: string[], node: Node, problems: P
 
 // Writing it out.
 
-/** The leaf's schema, its constraints, and null where every use allows it. */
-function leafSchema(node: Leaf): JsonSchema {
-  const schema: JsonSchema = { ...node.schema, ...node.constraints };
+/** The leaf's schema, its constraints (and its checks, for a submit), and null where every use allows it. */
+function leafSchema(node: Leaf, checked: boolean): JsonSchema {
+  const schema: JsonSchema = { ...node.schema, ...node.constraints, ...(checked ? node.checks : {}) };
   if (!node.nullable || Object.keys(schema).length === 0) return schema;
   const types = typeof schema.type === "string" ? [schema.type] : schema.type;
   // An enum or const would still turn null away, so only a bare type list takes it.
@@ -205,14 +263,17 @@ function needsData(node: Node): boolean {
   return false;
 }
 
-/** The populate schema: every bound path; each key required that the surface needs supplied. */
-export function populateSchema(node: Node): JsonSchema {
-  if (node.kind === "leaf") return leafSchema(node);
-  if (node.kind === "array") return collection(node, populateSchema(node.items));
+/**
+ * The populate schema: every bound path; each key required that the surface needs supplied. Checks hold only when
+ * `checked` (an event's context, read when the user acts), since a field starts out unfilled.
+ */
+export function populateSchema(node: Node, checked = false): JsonSchema {
+  if (node.kind === "leaf") return leafSchema(node, checked);
+  if (node.kind === "array") return collection(node, populateSchema(node.items, checked));
   const properties: JsonSchema = {};
   const required: string[] = [];
   for (const [key, child] of node.props) {
-    properties[key] = populateSchema(child);
+    properties[key] = populateSchema(child, checked);
     if (needsData(child) && !child.optional) required.push(key);
   }
   return { type: "object", properties, ...(required.length > 0 ? { required } : {}) };
@@ -228,9 +289,9 @@ const mustSend = (node: Node): boolean =>
   (node.kind === "object" && [...node.props.values()].some(mustSend)) ||
   (node.kind === "array" && mustSend(node.items));
 
-/** The submit schema: only the paths the user edits; a key required where a check requires it. */
+/** The submit schema: only the paths the user edits, with their checks; a key required where a check requires it. */
 export function submitSchema(node: Node): JsonSchema {
-  if (node.kind === "leaf") return leafSchema(node);
+  if (node.kind === "leaf") return leafSchema(node, true);
   if (node.kind === "array") return collection(node, submitSchema(node.items));
   const properties: JsonSchema = {};
   const required: string[] = [];

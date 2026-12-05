@@ -24,7 +24,7 @@ interface Problem {
 
 | Code | Found |
 | --- | --- |
-| `conflictingTypes` | one path used as two types (a string here, a boolean there) |
+| `conflictingTypes` | one path used as two types no value has (a string here, a boolean there) |
 | `unknownComponent` | a component the catalog doesn't define |
 | `missingChild` | a child id the surface doesn't define |
 | `undeclaredProp` | a prop the component's schema doesn't declare |

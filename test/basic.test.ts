@@ -59,9 +59,10 @@ describe("a catalog without annotations", () => {
         page: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
         contact: {
           type: "object",
+          // A field starts out unfilled, so its checks hold on what a submit sends, not on what populates it.
           properties: {
-            name: { type: "string", maxLength: 80 },
-            email: { type: "string", format: "email" },
+            name: { type: "string" },
+            email: { type: "string" },
             subscribe: { type: "boolean" },
             topics: { type: "array", items: { type: "string" } },
             rating: { type: "number" },
@@ -116,9 +117,11 @@ describe("a catalog without annotations", () => {
     expect(populate(good)).toBe(true);
     expect(populate({ ...good, people: [{ name: 7 }] })).toBe(false);
     expect(populate({ ...good, page: {} })).toBe(false);
+    expect(populate({ ...good, contact: { version: 3, name: "A".repeat(81) } })).toBe(true);
     const submit = ajv.compile(result.submit);
     expect(submit({ contact: { name: "Ada", subscribe: true } })).toBe(true);
     expect(submit({ contact: { subscribe: true } })).toBe(false);
+    expect(submit({ contact: { name: "A".repeat(81) } })).toBe(false);
   });
 });
 

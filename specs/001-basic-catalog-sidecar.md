@@ -40,8 +40,8 @@ problems thrown. For each example:
 The test lists examples by reading the directory, so an example added upstream is covered when the dependency is
 bumped.
 
-**R3.** A test asserts that the sidecar's `iconName` enum equals the enum in the catalog's `Icon.name`. Upstream drift
-then fails the build instead of going unnoticed.
+**R3.** A test asserts that the enum in the sidecar's `icon` type equals the enum in the catalog's `Icon.name`.
+Upstream drift then fails the build instead of going unnoticed.
 
 ## Library changes
 
@@ -112,6 +112,22 @@ is `{ "type": "string" }`, while `submit.properties.password` keeps `minLength: 
 This is a breaking change to `populate` output. The data that populates a surface is its starting state, and an empty
 field the user hasn't filled in yet is valid.
 
+### Types that refine each other
+
+**R17.** Two uses of a path whose types differ but allow a value in common don't conflict; both hold:
+
+- When one is a bare type (only `type`, such as `{ "type": "string" }`) and every type the other allows is within it,
+  the other is kept. `integer` is within `number`. Example: a DateTimeInput's `{ "type": "string" }` and
+  `formatDate`'s `temporal` on `/event/date` give `temporal`.
+- Otherwise both are kept as `{ "allOf": [a, b] }`, the earlier use first. Example: `{ "type": "integer" }` and
+  `{ "type": "number", "minimum": 1 }` give `allOf` of the two.
+- A schema's types are its `type` (one or a list), its `const`'s or `enum`'s value types, or the union of its `anyOf`
+  or `oneOf` members' types. A schema with none of those is unknown, and an unknown type allows a value in common with
+  anything.
+- Types that share no value, such as a string and a number, are still `conflictingTypes`.
+
+Found by the corpus: `live-invitation-builder` edits `/event/date` with a DateTimeInput and shows it with `formatDate`.
+
 ## The sidecar
 
 **R13.** `sidecars/basic-v1_0.json`, valid against `$defs/Sidecar`, holds:
@@ -122,8 +138,7 @@ field the user hasn't filled in yet is valid.
 | `dateInput` | `{ "anyOf": [ date, { "const": "" } ] }` |
 | `timeInput` | `{ "anyOf": [ time, { "const": "" } ] }` |
 | `dateTimeInput` | `{ "anyOf": [ { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z\|[+-]\\d{2}:\\d{2})?$" }, { "const": "" } ] }`: the zone is optional |
-| `iconName` | `{ "type": "string", "enum": [...] }`, the catalog's list |
-| `icon` | `{ "anyOf": [ iconName, { "type": "object", "required": ["svgPath"], "properties": { "svgPath": { "type": "string" } }, "additionalProperties": false } ] }` |
+| `icon` | `{ "anyOf": [ { "type": "string", "enum": [...] }, { "type": "object", "required": ["svgPath"], "properties": { "svgPath": { "type": "string" } }, "additionalProperties": false } ] }`: the enum is the catalog's list, inline, since one value type can't name another |
 | `displayable` | `{ "type": ["string", "number", "boolean"] }` |
 
 | Component.prop | Annotation |

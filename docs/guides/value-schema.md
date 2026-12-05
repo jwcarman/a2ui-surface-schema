@@ -7,7 +7,7 @@ owns it (`a2ui_` is reserved for A2UI's own), so the key is the reversed domain 
 
 The extension's own JSON Schema is published at
 [`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`](../schema/value-schema.schema.json).
-Its `$defs` describe each part: `CatalogExtension`, `ComponentExtension` and `Sidecar`.
+Its `$defs` describe each part: `CatalogExtension`, `ComponentExtension`, `FunctionExtension` and `Sidecar`.
 
 ## Value types
 
@@ -149,6 +149,25 @@ container holds no array of records.
   "action": { "event": { "name": "completeJob", "context": { "id": { "@path": "id" } } } } }
 ```
 
+## Function arguments
+
+A function's `args` take annotations too, under the function's own `metadata.extensions.com_jwcarman_valueSchema`, or
+a sidecar's `functions`. An annotated arg is typed by it instead of by the arg's declared type, which helps most where
+that is a `DynamicValue`:
+
+```json
+"formatDate": {
+  "properties": { "@call": { "const": "formatDate" },
+                  "args": { "properties": { "value": { "$ref": "common_types.json#/$defs/DynamicValue" },
+                                            "format": { "$ref": "common_types.json#/$defs/DynamicString" } } } },
+  "metadata": { "extensions": { "com_jwcarman_valueSchema": { "args": { "value": { "type": "date" } } } } }
+}
+```
+
+With that, `{"@call": "formatDate", "args": {"value": {"@path": "/due"}}}` makes `/due` a date. An arg's `select`,
+`cases` and `@prop` pointers read the call's own literal args, not the component's props: `"select": "/decimals"`
+reads the call's `decimals`.
+
 ## Sidecars
 
 The same annotations can live outside the catalog, in a file keyed by `catalogId`:
@@ -159,6 +178,9 @@ The same annotations can live outside the catalog, in a file keyed by `catalogId
   "types": { "phone": { "type": "string", "pattern": "^\\+[0-9]{7,15}$" } },
   "components": {
     "DateTimeInput": { "binds": { "value": { "type": "dateTime", "mode": "readWrite" } } }
+  },
+  "functions": {
+    "formatDate": { "args": { "value": { "type": "date" } } }
   }
 }
 ```

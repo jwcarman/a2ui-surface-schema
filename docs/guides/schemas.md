@@ -14,8 +14,10 @@ What the data model must hold for the surface to render completely. Use it to ch
   inputs edit is optional: the renderer creates it as the user types.
 - A path an event reads is required, whatever its type, since the event can't be sent without it.
 - A template's list is required, even when its items bind nothing.
-- Constraints from checks are kept here too, so a value the agent puts in an input is checked the same way the user's
-  would be.
+- Checks don't apply here. A field starts out unfilled (an empty name, a half-typed email), and the data that
+  populates a surface is that starting state. Checks hold on what the user sends: submit and events.
+- Constraints from an annotation do apply, since they say what the value is (a Slider's `minimum`), not what the user
+  must enter.
 
 ## Submit
 
@@ -38,6 +40,8 @@ comes back.
 - The schema has exactly the context's keys (`additionalProperties: false`), all required.
 - A bound value is typed by everything the surface does with that path, so `{"@path": "/contact/name"}` is a string
   when a text field edits it.
+- A bound value carries its checks, since the event is sent when the user acts: a `length` check on the name
+  gives the context's `name` its `maxLength`.
 - A literal is that exact value (`const`).
 - A function call is typed by its catalog definition's `returnType` (`string`, `number`, `boolean`, `array` or
   `object`). `@index` is a non-negative integer.
@@ -52,12 +56,14 @@ arguments read are still typed.
 
 ## How uses of a path merge
 
-Two uses of one path must agree on its type. Where they don't, the walk reports a `conflictingTypes` problem and keeps
-the first use's type. Otherwise:
+Two uses of one path must allow some value in common. Where they don't (a string here, a number there), the walk
+reports a `conflictingTypes` problem and keeps the first use's type. Otherwise:
 
 | Uses | Result |
 | --- | --- |
 | a type and `{}` (anything) | the type |
+| a bare type (`{ "type": "string" }`) and a narrower one within it (a date, an enum of strings, an integer within a number) | the narrower one |
+| two other types some value has (`{ "type": "integer" }` and `{ "type": "number", "minimum": 1 }`) | both, as `allOf`, the first use's first |
 | an object and an object | their keys, each merged in turn |
 | an array and an array | their items, merged |
 | a map and paths to some of its entries (`/byId/abc/name`) | the map, each entry merged into its items |

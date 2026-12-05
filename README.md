@@ -21,7 +21,7 @@ the data model have? You get three kinds of JSON Schema:
 - **populate**: every path the surface binds. A path a component shows is required; a path only an input edits is
   optional, since the renderer creates it.
 - **submit**: only the paths the user edits, as they stand when the user acts. A path a `required` check names is
-  required.
+  required, and checks become constraints here (not in populate, since a form starts out unfilled).
 - **events**: one per event name, for the context the renderer sends back when the user acts. Each has exactly the
   context's keys: a bound value typed as the surface's data types it, a literal as that exact value, a function
   call by its declared return type. A name sent from two places with different contexts accepts either, but a
@@ -53,7 +53,7 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 
 | Code | Found |
 | --- | --- |
-| `conflictingTypes` | one path used as two types (a string here, a boolean there) |
+| `conflictingTypes` | one path used as two types no value has (a string here, a boolean there) |
 | `unknownComponent` | a component the catalog doesn't define |
 | `missingChild` | a child id the surface doesn't define |
 | `undeclaredProp` | a prop the component's schema doesn't declare |

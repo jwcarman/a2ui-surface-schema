@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **Function arguments** take annotations: `args` under a function's own `metadata.extensions.com_jwcarman_valueSchema`,
+  or a sidecar's `functions` (`{ "formatDate": { "args": { "value": { "type": "date" } } } }`). An annotated arg types
+  the path it's bound to, which a `DynamicValue` arg otherwise leaves unresolved. Its `select`, `cases` and `@prop`
+  pointers read the call's own literal args. `FunctionExtension` is exported, and the extension's schema has it.
+- **Types that refine each other merge.** Two uses of a path whose types differ but share a value are no longer
+  `conflictingTypes`. A bare type (`{ "type": "string" }`) gives way to a narrower one within it (a text field's string
+  and `formatDate`'s date), and any other pair holds as `allOf`. `integer` is within `number`. Types no value has, a
+  string and a number, still conflict.
+
+### Changed
+
+- **Breaking**: checks constrain `submit` and event contexts only, not `populate`. A form starts out unfilled, so an
+  empty field that a `length`, `regex` or `email` check would refuse is valid data to populate it with. Constraints
+  from an annotation's `constraints` still apply to all three.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

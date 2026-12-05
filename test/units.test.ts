@@ -174,6 +174,49 @@ describe("merging", () => {
     expect(twice[0]?.message).toBe('/b is used as an array (y) and as {"type":"string"} (x); keeping the first.');
   });
 
+  it("keeps the narrower of two types some value has, or both, and reports types no value has", () => {
+    const refined = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+      const found = problems();
+      const node = merge("/v", leaf(a, { source: "a" }), leaf(b, { source: "b" }), found);
+      return found.length > 0 ? "conflict" : (node as { schema: unknown }).schema;
+    };
+    const date = { type: "string", format: "date" };
+    const temporal = { anyOf: [date, { type: "string", format: "date-time" }] };
+    // A bare type gives way to a narrower one, whichever comes first.
+    expect(refined({ type: "string" }, temporal)).toEqual(temporal);
+    expect(refined(temporal, { type: "string" })).toEqual(temporal);
+    expect(refined({ type: "number" }, { type: "integer" })).toEqual({ type: "integer" });
+    expect(refined({ type: ["string", "number"] }, { type: "string" })).toEqual({ type: "string" });
+    expect(refined({ type: "string" }, { type: ["string", "null"] })).toEqual({ type: "string" });
+    expect(refined({ type: "string" }, { enum: ["a", "b"] })).toEqual({ enum: ["a", "b"] });
+    expect(refined({ type: "boolean" }, { const: true })).toEqual({ const: true });
+    expect(refined({ type: "string" }, { oneOf: [date] })).toEqual({ oneOf: [date] });
+    expect(refined({ type: "null" }, { const: null })).toEqual({ const: null });
+    expect(refined({ type: "array" }, { const: [1] })).toEqual({ const: [1] });
+    expect(refined(date, { ...date })).toEqual(date);
+    // Otherwise both hold, the earlier first.
+    expect(refined({ type: ["integer", "boolean"] }, { type: "number" })).toEqual({
+      allOf: [{ type: ["integer", "boolean"] }, { type: "number" }],
+    });
+    expect(refined({ type: "number" }, { type: ["integer", "boolean"] })).toEqual({
+      allOf: [{ type: "number" }, { type: ["integer", "boolean"] }],
+    });
+    expect(refined({ type: "integer" }, { type: "number", minimum: 1 })).toEqual({
+      allOf: [{ type: "integer" }, { type: "number", minimum: 1 }],
+    });
+    expect(refined({ type: "string" }, { format: "date" })).toEqual({ allOf: [{ type: "string" }, { format: "date" }] });
+    expect(refined({ anyOf: [date, { format: "x" }] }, { type: "string" })).toEqual({
+      allOf: [{ anyOf: [date, { format: "x" }] }, { type: "string" }],
+    });
+    expect(refined({ type: "integer", minimum: 0 }, { type: "number" })).toEqual({ type: "integer", minimum: 0 });
+    // Types no value has.
+    expect(refined({ type: "string" }, { type: "number" })).toBe("conflict");
+    expect(refined({ type: "integer" }, { type: "string" })).toBe("conflict");
+    expect(refined({ enum: [1] }, { const: null })).toBe("conflict");
+    expect(refined({ const: [1] }, { type: "object" })).toBe("conflict");
+    expect(refined({ type: "number" }, temporal)).toBe("conflict");
+  });
+
   it("inserts a node under every key of a path, labelled with its sources", () => {
     const node = merge("", string("a", { reads: true }), string("b"), problems());
     const root = insert(objectNode(""), ["rows", "*", "name"], node, problems());

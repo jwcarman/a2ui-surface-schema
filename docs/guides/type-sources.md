@@ -46,9 +46,13 @@ function's definition in the catalog, so the path passed to `formatCurrency`'s `
 catalog doesn't define is an `unknownFunction` problem. `@index` is built in: its arguments are numbers, and it may
 only be called inside a template.
 
+An argument declared as a `DynamicValue` (the basic catalog's `formatDate` takes one) says nothing about its path. An
+annotation on the function's `args` pins it down; see [Function arguments](value-schema.md#function-arguments).
+
 ## Checks
 
-The standard checks name the path they check in their `value` argument, and add constraints to it:
+The standard checks name the path they check in their `value` argument, and add constraints to it in submit and in
+events, not in populate (a field starts out unfilled):
 
 | Check | JSON Schema |
 | --- | --- |
@@ -71,11 +75,14 @@ const sidecar = {
   components: {
     DateTimeInput: { binds: { value: { type: "dateTime", mode: "readWrite" } } },
   },
+  functions: {
+    formatDate: { args: { value: { type: "date" } } },
+  },
 };
 
 surfaceSchema(catalog, components, { sidecar });
 ```
 
 A sidecar is used only when its `catalogId` matches the catalog's; otherwise it's ignored and a `sidecarMismatch`
-problem is reported. Where the catalog annotates a prop too, the catalog's annotation wins. The catalog's value types
+problem is reported. Where the catalog annotates a prop (or a function's arg) too, the catalog's annotation wins. The catalog's value types
 win over the sidecar's in the same way.

@@ -194,6 +194,126 @@ describe("a sidecar", () => {
   });
 });
 
+describe("a function's annotated args", () => {
+  const basicCatalog = basic as unknown as CatalogDocument;
+  const sidecar: Sidecar = {
+    catalogId: basicCatalog.catalogId,
+    functions: { formatDate: { args: { value: { type: "date" } } } },
+  };
+  const at = (path: string) => ({ "@path": path });
+  const text = (id: string, call: string, args: Record<string, unknown>) => ({
+    id,
+    component: "Text",
+    text: { "@call": call, args },
+  });
+
+  it("type the paths a call's args are bound to, from a sidecar", () => {
+    const result = surfaceSchema(basicCatalog, [text("root", "formatDate", { value: at("/due"), format: "d" })], {
+      sidecar,
+    });
+    expect(result.populate.properties).toEqual({ due: { type: "string", format: "date" } });
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("take the function's own annotation over the sidecar's, arg by arg", () => {
+    const formatDate = basicCatalog.functions?.formatDate as object;
+    const own: CatalogDocument = {
+      ...basicCatalog,
+      functions: {
+        ...basicCatalog.functions,
+        formatDate: {
+          ...formatDate,
+          metadata: { extensions: { com_jwcarman_valueSchema: { args: { value: { type: "dateTime" } } } } },
+        },
+      },
+    };
+    const both: Sidecar = {
+      ...sidecar,
+      functions: { formatDate: { args: { ...sidecar.functions?.formatDate?.args, format: { type: "id" } } } },
+    };
+    const result = surfaceSchema(own, [text("root", "formatDate", { value: at("/due"), format: at("/pattern") })], {
+      sidecar: both,
+    });
+    expect(result.populate.properties).toEqual({
+      due: { type: "string", format: "date-time" },
+      pattern: { type: "string" },
+    });
+  });
+
+  it("ignore a function's metadata that holds no extensions", () => {
+    const formatDate = basicCatalog.functions?.formatDate as object;
+    const bare: CatalogDocument = {
+      ...basicCatalog,
+      functions: { ...basicCatalog.functions, formatDate: { ...formatDate, metadata: {} } },
+    };
+    const result = surfaceSchema(bare, [text("root", "formatDate", { value: at("/due") })], { sidecar });
+    expect(result.populate.properties).toEqual({ due: { type: "string", format: "date" } });
+  });
+
+  it("read the call's own literal args with select and @prop, and walk a call passed as an arg", () => {
+    const own: Sidecar = {
+      catalogId: basicCatalog.catalogId,
+      functions: {
+        formatNumber: {
+          args: {
+            value: {
+              select: "/decimals",
+              cases: { "0": "integer" },
+              default: "number",
+              constraints: { maximum: { "@prop": "/decimals" } },
+            },
+            grouping: { type: "boolean" },
+          },
+        },
+      },
+    };
+    const result = surfaceSchema(
+      basicCatalog,
+      [
+        { id: "root", component: "Column", children: ["whole", "part"] },
+        text("whole", "formatNumber", {
+          value: at("/count"),
+          decimals: 0,
+          grouping: { "@call": "not", args: { value: at("/flat") } },
+        }),
+        text("part", "formatNumber", { value: at("/ratio"), decimals: 2, grouping: true }),
+      ],
+      { sidecar: own },
+    );
+    expect(result.populate.properties).toEqual({
+      count: { type: "integer", maximum: 0 },
+      flat: { type: "boolean" },
+      ratio: { type: "number", maximum: 2 },
+    });
+  });
+
+  it("name the call and its arg when a path is used two ways", () => {
+    const result = surfaceSchema(
+      basicCatalog,
+      [
+        { id: "root", component: "Column", children: ["when", "count"] },
+        text("when", "formatDate", { value: at("/x") }),
+        { id: "count", component: "Slider", label: "N", value: at("/x") },
+      ],
+      { sidecar, problems: "collect" },
+    );
+    expect(result.problems.map((problem) => problem.message)).toEqual([
+      '/x is used as {"type":"string","format":"date"} (when.formatDate.value) and as {"type":"number"} (count); ' +
+        "keeping the first.",
+    ]);
+  });
+
+  it("apply to a function the catalog doesn't define, which is still reported", () => {
+    const result = surfaceSchema(
+      basicCatalog,
+      [text("root", "formatDay", { value: at("/due") })],
+      { sidecar: { ...sidecar, functions: { formatDay: { args: { value: { type: "date" } } } } }, problems: "collect" },
+    );
+    expect(result.problems.map((problem) => problem.code)).toEqual(["unknownFunction"]);
+    expect(result.populate.properties).toEqual({ due: { type: "string", format: "date" } });
+  });
+});
+
 describe("an annotation's unknown value type", () => {
   it("is refused", () => {
     const broken: CatalogDocument = {
@@ -226,5 +346,12 @@ describe("the extension's own schema", () => {
 
   it("refuses a misspelled keyword", () => {
     expect(check("ComponentExtension", { binds: { value: { tpye: "number" } } })).toBe(false);
+  });
+
+  it("takes a function's args, on the function or in a sidecar", () => {
+    const args = { args: { value: { type: "date" } } };
+    expect(check("FunctionExtension", args)).toBe(true);
+    expect(check("FunctionExtension", { arg: {} })).toBe(false);
+    expect(check("Sidecar", { catalogId: "x", functions: { formatDate: args } })).toBe(true);
   });
 });

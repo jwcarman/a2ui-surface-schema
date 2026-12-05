@@ -11,6 +11,7 @@ import type {
   CatalogDocument,
   ComponentExtension,
   FieldRule,
+  FunctionExtension,
   JsonSchema,
   Options,
   Problem,
@@ -21,6 +22,7 @@ import type {
 import { resolver, type Resolve } from "./valueTypes.js";
 
 type Json = Record<string, unknown>;
+type FunctionDefinition = NonNullable<CatalogDocument["functions"]>[string];
 
 /** A record's own entry: names come from the surface, so `constructor` must not find Object's. */
 const ownEntry = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
@@ -240,7 +242,7 @@ class Walk {
       if (name === "id" || name === "component") continue;
       const annotation = ownEntry(binds, name);
       if (annotation !== undefined) {
-        this.annotated(scope, name, value, annotation);
+        this.annotated(scope, `${component.id}.${name}`, value, annotation, component);
         continue;
       }
       const shape = ownEntry(props, name);
@@ -264,6 +266,13 @@ class Walk {
     const own: ComponentExtension | undefined = schema.metadata?.extensions?.com_jwcarman_valueSchema;
     const side: ComponentExtension | undefined = ownEntry(this.#sidecar?.components, name);
     return { ...side?.binds, ...own?.binds };
+  }
+
+  /** A function's annotated args: its own annotation's, over the sidecar's, arg by arg. */
+  argsOf(name: string, definition: FunctionDefinition | undefined): Record<string, BindAnnotation> {
+    const own: FunctionExtension | undefined = definition?.metadata?.extensions?.com_jwcarman_valueSchema;
+    const side: FunctionExtension | undefined = ownEntry(this.#sidecar?.functions, name);
+    return { ...side?.args, ...own?.args };
   }
 
   templatesOf(name: string, schema: CatalogDocument["components"][string]): Record<string, string> {
@@ -322,32 +331,35 @@ class Walk {
   }
 
 
-  annotated(scope: Scope, name: string, value: unknown, annotation: BindAnnotation): void {
+  /**
+   * A bound value an annotation types: a component's prop, or a call's arg. Its pointers read `literals`: the
+   * component's props, or the call's args.
+   */
+  annotated(scope: Scope, source: string, value: unknown, annotation: BindAnnotation, literals: unknown): void {
     if (!isBinding(value)) {
       if (isCall(value)) this.walkCall(scope, value);
       return;
     }
     const mode = annotation.mode ?? "read";
-    const source = `${scope.component.id}.${name}`;
     // A path the user edits is never needed to populate, so `write` and `readWrite` derive the same schemas.
     const use = { source, reads: true, writes: mode !== "read" };
     let node: Node;
     if (annotation.fields !== undefined) {
-      const record = this.record(scope.component, annotation.fields, use);
+      const record = this.record(literals, annotation.fields, use);
       node = this.contain(annotation.container ?? "one", record, source);
       node.reads = true;
       node.writes = use.writes;
     } else {
       // Stryker disable next-line ArrayDeclaration: a bind's own pointers have no `*` to take an index.
-      node = leaf(this.typeOf(annotation, scope.component, []), use, annotation.nullable ?? false);
-      node.constraints = this.constraints(annotation.constraints ?? {}, scope.component);
+      node = leaf(this.typeOf(annotation, literals, []), use, annotation.nullable ?? false);
+      node.constraints = this.constraints(annotation.constraints ?? {}, literals);
     }
     this.add(scope, value["@path"], node);
   }
 
   /** The record a generic component's literal props name the fields of; its fields are used as the path is. */
   record(
-    component: SurfaceComponent,
+    component: unknown,
     fields: FieldRule[],
     use: { source: string; reads: boolean; writes: boolean },
   ): ObjectNode {
@@ -398,7 +410,7 @@ class Walk {
     return leaf(schema, { source });
   }
 
-  constraints(spec: Record<string, unknown>, component: SurfaceComponent): JsonSchema {
+  constraints(spec: Record<string, unknown>, component: unknown): JsonSchema {
     const out: JsonSchema = {};
     for (const [keyword, value] of Object.entries(spec)) {
       if (isObject(value) && typeof value["@prop"] === "string") {
@@ -634,7 +646,8 @@ class Walk {
     if ("schema" in value) return value.schema;
     // Every path a context reads was put in the tree as it was read, unless a conflicting use (reported) kept it out.
     const node = lookup(this.root, value.keys);
-    return node === undefined ? {} : populateSchema(node);
+    // The user acts when the event is sent, so the value is checked by then.
+    return node === undefined ? {} : populateSchema(node, true);
   }
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
@@ -680,7 +693,13 @@ class Walk {
     }
     const argsSchema = isObject(definition?.properties) ? (definition.properties as Json).args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
+    const annotations = this.argsOf(call["@call"], definition);
     for (const [name, value] of Object.entries(call.args ?? {})) {
+      const annotation = ownEntry(annotations, name);
+      if (annotation !== undefined) {
+        this.annotated(scope, `${scope.component.id}.${call["@call"]}.${name}`, value, annotation, call.args);
+        continue;
+      }
       const prop = ownEntry(declared, name);
       this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, false);
     }
@@ -720,7 +739,7 @@ class Walk {
     const target = args.value;
     if (check === undefined || !isBinding(target)) return;
     const node = leaf({}, { source: scope.component.id, required: name === "required" });
-    node.constraints = check(args);
+    node.checks = check(args);
     this.add(scope, target["@path"], node);
   }
 

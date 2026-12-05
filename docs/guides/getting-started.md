@@ -58,7 +58,7 @@ event, so it must be there too.
       "properties": {
         "displayName": { "type": "string" },
         "name": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
+        "email": { "type": "string" },
         "id": {}
       },
       "required": ["displayName", "id"]
@@ -69,7 +69,7 @@ event, so it must be there too.
 ```
 
 **`submit`** has only what the user edits. The `required` check makes `name` required, and the `email` check adds
-`format: "email"`.
+`format: "email"`. Checks hold here and not in `populate`, since a form starts out unfilled.
 
 ```json
 {

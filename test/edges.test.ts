@@ -8,6 +8,7 @@ const catalog = basic as unknown as CatalogDocument;
 const dynamicValue = { $ref: "common_types.json#/$defs/DynamicValue" };
 
 const props = (result: { populate: Record<string, unknown> }) => result.populate.properties as Record<string, unknown>;
+const submitted = (result: { submit: Record<string, unknown> }) => result.submit.properties as Record<string, unknown>;
 const field = (id: string, path: string, checks: unknown[]): SurfaceComponent => ({
   id,
   component: "TextField",
@@ -63,7 +64,8 @@ describe("checks", () => {
         call("regex", { value, pattern: "z$" }),
       ]),
     ]);
-    expect(props(result).name).toEqual({
+    expect(props(result).name).toEqual({ type: "string" });
+    expect(submitted(result).name).toEqual({
       type: "string",
       minLength: 5,
       maxLength: 30,
@@ -86,6 +88,7 @@ describe("checks", () => {
       name: { type: "string" },
       form: { type: "object", properties: { valid: { type: "boolean" } }, required: ["valid"] },
     });
+    expect(submitted(result)).toEqual({ name: { type: "string" } });
   });
 });
 

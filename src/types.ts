@@ -65,6 +65,14 @@ export interface ComponentExtension {
   templates?: Record<string, string>;
 }
 
+/**
+ * `metadata.extensions.com_jwcarman_valueSchema` on a catalog function: what the paths its args are bound to hold. An
+ * arg's `select`, `cases` and `@prop` pointers read the call's own literal args (`/format`), not the component's props.
+ */
+export interface FunctionExtension {
+  args?: Record<string, BindAnnotation>;
+}
+
 /** `metadata.extensions.com_jwcarman_valueSchema` on the catalog itself. */
 export interface CatalogExtension {
   version?: string;
@@ -79,13 +87,17 @@ export interface CatalogExtension {
 export interface Sidecar extends CatalogExtension {
   catalogId: string;
   components?: Record<string, ComponentExtension>;
+  functions?: Record<string, FunctionExtension>;
 }
 
 /** An A2UI v1.0 catalog document (the parts this library reads). */
 export interface CatalogDocument {
   catalogId: string;
   components: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }>;
-  functions?: Record<string, JsonSchema>;
+  functions?: Record<
+    string,
+    JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: FunctionExtension } } }
+  >;
   $defs?: Record<string, JsonSchema>;
   metadata?: { extensions?: { com_jwcarman_valueSchema?: CatalogExtension } };
 }

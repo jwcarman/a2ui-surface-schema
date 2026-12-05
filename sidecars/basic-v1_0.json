@@ -1,0 +1,40 @@
+{
+  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+  "version": "1",
+  "types": {
+    "temporal": { "anyOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] },
+    "displayable": { "type": ["string", "number", "boolean"] },
+    "icon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "accountCircle", "add", "arrowBack", "arrowForward", "attachFile", "calendarToday",
+            "call", "camera", "check", "close", "delete", "download",
+            "edit", "event", "error", "fastForward", "favorite", "favoriteOff",
+            "folder", "help", "home", "info", "locationOn", "lock",
+            "lockOpen", "mail", "menu", "moreVert", "moreHoriz", "notificationsOff",
+            "notifications", "pause", "payment", "person", "phone", "photo",
+            "play", "print", "refresh", "rewind", "search", "send",
+            "settings", "share", "shoppingCart", "skipNext", "skipPrevious", "star",
+            "starHalf", "starOff", "stop", "upload", "visibility", "visibilityOff",
+            "volumeDown", "volumeMute", "volumeOff", "volumeUp", "warning"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": { "svgPath": { "type": "string" } },
+          "required": ["svgPath"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "components": {
+    "Text": { "binds": { "text": { "type": "displayable" } } },
+    "Icon": { "binds": { "name": { "type": "icon" } } }
+  },
+  "functions": {
+    "formatDate": { "args": { "value": { "type": "temporal" } } }
+  }
+}
