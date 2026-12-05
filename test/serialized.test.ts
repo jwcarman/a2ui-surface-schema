@@ -134,3 +134,48 @@ describe("a catalog serialized with anyOf unions", () => {
     });
   });
 });
+
+// The basic catalog writes Icon.name as `oneOf: [<icon names>, { svgPath }, DataBinding]`: a union whichever keyword
+// holds it.
+describe("a bindable prop written as a oneOf union", () => {
+  const icons = {
+    catalogId: "https://example.test/one-of",
+    components: {
+      Column: catalog.components.Column,
+      Icon: {
+        type: "object",
+        properties: {
+          component: { const: "Icon" },
+          name: {
+            oneOf: [
+              { type: "string", enum: ["star", "heart"] },
+              {
+                type: "object",
+                properties: { svgPath: { $ref: "common_types.json#/$defs/DynamicString" } },
+                required: ["svgPath"],
+              },
+              binding,
+            ],
+          },
+          size: { oneOf: [{ type: "number" }, binding] },
+        },
+        required: ["component", "name"],
+      },
+    },
+  } as unknown as CatalogDocument;
+  const result = surfaceSchema(
+    icons,
+    [
+      { id: "root", component: "Column", children: ["bound", "drawn"] },
+      { id: "bound", component: "Icon", name: { "@path": "/icon" }, size: { "@path": "/size" } },
+      { id: "drawn", component: "Icon", name: { svgPath: { "@path": "/shape" } } },
+    ],
+    { problems: "collect" },
+  );
+
+  it("binds a path, typed by its one literal type or left untyped among several, and reads paths in a literal", () => {
+    expect(result.problems).toEqual([]);
+    expect(result.populate.properties).toEqual({ icon: {}, size: { type: "number" }, shape: { type: "string" } });
+    expect(result.unresolved).toEqual(["/icon"]);
+  });
+});

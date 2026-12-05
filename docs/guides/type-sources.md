@@ -37,7 +37,8 @@ user**. Every other binding is taken as **shown**.
 
 Local references (`#/$defs/...`) and `allOf` parts are followed. A catalog serialized from code (web_core's
 `Catalog.toJson`) writes a bindable prop as `anyOf: [<literal type>, DataBinding, FunctionCall]`; the literal type is
-what the path holds. An inline `anyOf: [{ event }, { functionCall }]` is read as an `Action`.
+what the path holds. A `oneOf` reads the same, as the basic catalog writes `Icon.name`; with more than one literal
+type, the path is left untyped. An inline `anyOf: [{ event }, { functionCall }]` is read as an `Action`.
 
 ## Function calls
 

@@ -17,8 +17,7 @@ All notable changes to this project are documented in this file. The format foll
   pointers read the call's own literal args. `FunctionExtension` is exported, and the extension's schema has it.
 - **`BASIC_CATALOG_SIDECAR`**: a sidecar for A2UI's v1.0 basic catalog, also published as
   `@jwcarman/a2ui-surface-schema/sidecars/basic-v1_0.json`. It types `Text.text` as any scalar, `Icon.name` as an icon
-  name or `{svgPath}` (so binding it, as A2UI's examples do, isn't a problem), and `formatDate`'s `value` as a date or
-  timestamp. `DateTimeInput.value` is what the picker writes, by its flags; `Slider.value` runs from `min` to `max`;
+  name or `{svgPath}`, and `formatDate`'s `value` as a date or timestamp. `DateTimeInput.value` is what the picker writes, by its flags; `Slider.value` runs from `min` to `max`;
   `ChoicePicker.value` takes its options' values. Every example A2UI publishes with the catalog derives with it
   cleanly, and the tests check that.
 - **`when`** on an annotation or a field rule: ordered rules, each matching literal props by pointer, the first that
@@ -46,6 +45,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - A path inside a literal object whose schema is a `oneOf` or `anyOf` (an Icon's `{ "svgPath": { "@path": "/shape" } }`)
   is read, and so is one inside a literal given to an annotated prop or function arg. Both were skipped.
+- A bindable prop written as a `oneOf` union, as the basic catalog writes `Icon.name`
+  (`oneOf: [<icon names>, { svgPath }, DataBinding]`), can be bound. Only `anyOf` was read as a union, so binding it
+  was an `unexpectedBinding` problem. A literal written out for such a prop, in either form, still has the paths
+  inside it read.
 - A boolean schema no longer crashes the walk: `true` allows anything, as `{}` does, and a prop whose schema is `false`
   is undeclared. A literal array whose `items` is `true` has the paths inside it read.
 

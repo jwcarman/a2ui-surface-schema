@@ -16,8 +16,9 @@ Measured on 2026-12-05 with 0.3.0 and no sidecar, over the 43 examples in `@a2ui
 (`src/v1_0/schemas/catalogs/basic/examples/`):
 
 - 9 unresolved paths, all a date passed to `formatDate` (its `value` arg is a `DynamicValue`).
-- 7 `unexpectedBinding` problems, all `Icon.name` bound to a path. The catalog types `name` as a literal, but A2UI's
-  own examples bind it.
+- 7 `unexpectedBinding` problems, all `Icon.name` bound to a path. The catalog allows the binding (its `oneOf` has a
+  `DataBinding` branch), but the library read only `anyOf` as a bindable union. Fixed in the library; see the open
+  questions.
 - Of the 35 examples with an `updateDataModel`, 32 pass their `populate` schema. The 3 that fail are:
   - `login-form`, `advanced-form-validator`: a field that starts empty fails its check (`minLength`, `pattern`).
   - `child-list-template`: a number shown in a `Text`.
@@ -144,7 +145,7 @@ Found by the corpus: `live-invitation-builder` edits `/event/date` with a DateTi
 | Component.prop | Annotation |
 | --- | --- |
 | `Text.text` | `{ "type": "displayable" }` |
-| `Icon.name` | `{ "type": "icon" }`, so binding it is no longer `unexpectedBinding` |
+| `Icon.name` | `{ "type": "icon" }`, so a bound name is typed |
 | `Image.url`, `Video.url`, `Video.posterUrl`, `AudioPlayer.url` | `{ "type": "url" }` |
 | `DateTimeInput.value` | R7's `when` example |
 | `Slider.value` | `{ "type": "number", "mode": "readWrite", "constraints": { "minimum": { "@prop": "/min" }, "maximum": { "@prop": "/max" } } }` (`min` defaults to 0 per R8) |
@@ -183,5 +184,7 @@ R12 under Changed (Breaking).
 ## Open questions
 
 1. **R8 for chakra:** settled. chakra's value-schema tests (17) pass against R8 unchanged.
-2. **Binding `Icon.name`:** the sidecar makes `Icon.name` bindable even though the catalog schema says it's literal,
-   because A2UI's examples bind it. Should we also tell A2UI upstream, so their catalog and examples agree?
+2. **Binding `Icon.name`:** settled, not an upstream issue. The catalog does allow binding it: `name` is
+   `oneOf: [<icon names>, { svgPath }, DataBinding]`. The `unexpectedBinding` problems came from the library reading
+   only `anyOf` as a bindable union; it now reads `oneOf` the same way. The sidecar's annotation still narrows a
+   bound name to the catalog's icons or `{svgPath}`.

@@ -101,8 +101,8 @@ Each bound path is typed by the strongest source that says anything about it:
    An input's `value` (a component that takes `@checks`) is taken as edited by the user; everything else as shown.
 
    A catalog serialized from code (web_core's `Catalog.toJson`, as a2ui-chakra's is) writes a bindable prop as
-   `anyOf: [<literal type>, DataBinding, FunctionCall]`; the literal type is what the path holds. An inline
-   `anyOf: [{ event }, { functionCall }]` is read as an `Action`.
+   `anyOf: [<literal type>, DataBinding, FunctionCall]`; the literal type is what the path holds. A `oneOf` reads the
+   same. An inline `anyOf: [{ event }, { functionCall }]` is read as an `Action`.
 
 4. **Anything else** stays `{}` and is listed in `unresolved`.
 

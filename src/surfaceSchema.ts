@@ -53,7 +53,8 @@ const isDynamic = (value: unknown): value is { "@path": string } | { "@call": st
 
 /** What a prop's declared schema makes it, as far as bindings go. */
 type Shape =
-  | { kind: "dynamic"; schema: JsonSchema }
+  // `literal`: what a bindable union allows written out, walked for any path inside it (an Icon's `{svgPath}`).
+  | { kind: "dynamic"; schema: JsonSchema; literal?: JsonSchema }
   | { kind: "child" }
   | { kind: "childList" }
   | { kind: "action" }
@@ -566,8 +567,9 @@ class Walk {
     if (name === "Action") return { kind: "action" };
     const local = this.local(schema);
     if (local !== undefined) return this.shape(local);
-    if (Array.isArray(schema.anyOf)) {
-      const union = this.union(schema.anyOf as JsonSchema[]);
+    // A union reads the same under either keyword: a serialized catalog writes anyOf, the basic catalog's Icon oneOf.
+    for (const branches of [schema.anyOf, schema.oneOf]) {
+      const union = Array.isArray(branches) ? this.union(branches as JsonSchema[]) : undefined;
       if (union !== undefined) return union;
     }
     if (Array.isArray(schema.allOf)) {
@@ -582,8 +584,9 @@ class Walk {
 
   /**
    * A catalog serialized from code (web_core's `Catalog.toJson`, as a2ui-chakra's is) writes a bindable prop as
-   * `anyOf: [<its literal type>, DataBinding, FunctionCall]` instead of a Dynamic* reference, and an action inline as
-   * `anyOf: [{ event }, { functionCall }]`. Read the first as the Dynamic* type it stands for, the second as Action.
+   * `anyOf: [<its literal type>, DataBinding, FunctionCall]` (`oneOf` reads the same) instead of a Dynamic*
+   * reference, and an action inline as `anyOf: [{ event }, { functionCall }]`. Read the first as the Dynamic* type
+   * it stands for, keeping its literal branches for a value written out; read the second as Action.
    */
   union(branches: JsonSchema[]): Shape | undefined {
     if (branches.some((branch) => isObject(branch.properties) && isObject(branch.properties.event))) return { kind: "action" };
@@ -595,7 +598,11 @@ class Walk {
     const bindable = branches.some((branch) => refName(branch) === "DataBinding");
     if (!bindable) return undefined;
     const literals = branches.filter((branch) => branch.$ref === undefined);
-    return { kind: "dynamic", schema: literals.length === 1 ? typeOnly(literals[0] as JsonSchema) : {} };
+    return {
+      kind: "dynamic",
+      schema: literals.length === 1 ? typeOnly(literals[0] as JsonSchema) : {},
+      literal: { anyOf: literals },
+    };
   }
 
   /** A prop's value; `writes` when the user edits what it binds. */
@@ -603,6 +610,7 @@ class Walk {
     switch (shape.kind) {
       case "dynamic":
         this.dynamic(scope, value, shape.schema, writes);
+        if (shape.literal !== undefined && !isDynamic(value)) this.literal(scope, value, shape.literal, writes);
         return;
       case "child":
         if (typeof value === "string") this.child(value, scope.base, scope.component.id);
