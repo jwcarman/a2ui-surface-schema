@@ -60,9 +60,21 @@ patterns.
 ### A fixed type
 
 The prop always holds one type. `mode` says how the component uses the path: `read` (the default) shows it,
-`readWrite` shows and edits it, and `write` only edits it. `constraints` adds JSON Schema keywords; a value of
-`{"@prop": "<pointer>"}` takes it from one of the component's literal props, and is left out when that prop is
-missing or bound.
+`readWrite` shows and edits it, and `write` only edits it. `constraints` adds JSON Schema keywords, which may read the
+component's literal props anywhere inside:
+
+- `{"@prop": "<pointer>"}` takes one literal prop.
+- `{"@prop": "<pointer>", "cases": {...}}` takes the value its case maps the prop to.
+- `{"@props": "<pointer with *>"}` collects every string, number or boolean the pointer reaches, as a list without
+  duplicates.
+
+A keyword is left out when any literal it reads is missing, bound, or has no case: a ChoicePicker that limits its
+values to its options and allows one when it's `mutuallyExclusive`, without either when the options are bound:
+
+```json
+"constraints": { "items": { "enum": { "@props": "/options/*/value" } },
+                 "maxItems": { "@prop": "/variant", "cases": { "mutuallyExclusive": 1 } } }
+```
 
 ```json
 "NumberField": {
@@ -86,6 +98,30 @@ take its own `format`, or its chart's when it has none: `"select": ["/series/*/f
 ```json
 "binds": { "value": { "select": "/format", "cases": { "money": "money", "percent": "number" }, "default": "number" } }
 ```
+
+### A type picked by more than one prop
+
+`when` is `select` for more than one prop: an ordered list of rules, each naming the literal values it needs under
+`match`. The first rule whose values all match gives its `type`; when none does, `default` is used, or `{}` without one.
+A DateTimeInput picks a date, a time, or both by two flags:
+
+```json
+"binds": { "value": { "mode": "readWrite", "when": [
+  { "match": { "/enableDate": true, "/enableTime": true }, "type": "dateTime" },
+  { "match": { "/enableTime": true }, "type": "time" }
+], "default": "date" } }
+```
+
+Put the most specific rule first: with both flags set, the first rule picks, before the second can. An annotation
+with both `when` and `select` is an `invalidAnnotation` problem. A field rule takes `when` too, its `*`s taking the
+same items as its `name`'s.
+
+### Catalog defaults
+
+A pointer to a top-level prop the surface leaves out reaches that prop's `default` in the catalog, when the catalog
+declares one. So a ChoicePicker whose `variant` defaults to `mutuallyExclusive` picks as if the surface had said so.
+This holds for `select`, `when` and `@prop`, and for a call's args against the function's declared args. A bound prop
+still reaches nothing.
 
 ### Records with named fields
 

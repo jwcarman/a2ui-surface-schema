@@ -2,8 +2,27 @@
   "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
   "version": "1",
   "types": {
-    "temporal": { "anyOf": [{ "type": "string", "format": "date" }, { "type": "string", "format": "date-time" }] },
+    "temporal": {
+      "anyOf": [
+        { "type": "string", "format": "date" },
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})?$"
+        }
+      ]
+    },
     "displayable": { "type": ["string", "number", "boolean"] },
+    "dateInput": { "anyOf": [{ "type": "string", "format": "date" }, { "const": "" }] },
+    "timeInput": { "anyOf": [{ "type": "string", "pattern": "^\\d{2}:\\d{2}(:\\d{2})?$" }, { "const": "" }] },
+    "dateTimeInput": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})?$"
+        },
+        { "const": "" }
+      ]
+    },
     "icon": {
       "anyOf": [
         {
@@ -32,7 +51,40 @@
   },
   "components": {
     "Text": { "binds": { "text": { "type": "displayable" } } },
-    "Icon": { "binds": { "name": { "type": "icon" } } }
+    "Icon": { "binds": { "name": { "type": "icon" } } },
+    "DateTimeInput": {
+      "binds": {
+        "value": {
+          "mode": "readWrite",
+          "when": [
+            { "match": { "/enableDate": true, "/enableTime": true }, "type": "dateTimeInput" },
+            { "match": { "/enableTime": true }, "type": "timeInput" }
+          ],
+          "default": "dateInput"
+        }
+      }
+    },
+    "Slider": {
+      "binds": {
+        "value": {
+          "type": "number",
+          "mode": "readWrite",
+          "constraints": { "minimum": { "@prop": "/min" }, "maximum": { "@prop": "/max" } }
+        }
+      }
+    },
+    "ChoicePicker": {
+      "binds": {
+        "value": {
+          "type": "textList",
+          "mode": "readWrite",
+          "constraints": {
+            "items": { "enum": { "@props": "/options/*/value" } },
+            "maxItems": { "@prop": "/variant", "cases": { "mutuallyExclusive": 1 } }
+          }
+        }
+      }
+    }
   },
   "functions": {
     "formatDate": { "args": { "value": { "type": "temporal" } } }

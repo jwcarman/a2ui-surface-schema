@@ -134,7 +134,7 @@ Found by the corpus: `live-invitation-builder` edits `/event/date` with a DateTi
 
 | Value type | Schema |
 | --- | --- |
-| `temporal` | `{ "anyOf": [ date, dateTime ] }` (the defaults' schemas) |
+| `temporal` | `{ "anyOf": [ date, <dateTimeInput's pattern> ] }`: a timestamp's zone is optional, since a DateTimeInput writes local time and `formatDate` may show it |
 | `dateInput` | `{ "anyOf": [ date, { "const": "" } ] }` |
 | `timeInput` | `{ "anyOf": [ time, { "const": "" } ] }` |
 | `dateTimeInput` | `{ "anyOf": [ { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z\|[+-]\\d{2}:\\d{2})?$" }, { "const": "" } ] }`: the zone is optional |
@@ -182,7 +182,6 @@ R12 under Changed (Breaking).
 
 ## Open questions
 
-1. **R8 for chakra:** R8 changes what a missing prop selects in catalogs that already use `select`. Before release,
-   re-run chakra's value-schema tests against the change.
+1. **R8 for chakra:** settled. chakra's value-schema tests (17) pass against R8 unchanged.
 2. **Binding `Icon.name`:** the sidecar makes `Icon.name` bindable even though the catalog schema says it's literal,
    because A2UI's examples bind it. Should we also tell A2UI upstream, so their catalog and examples agree?

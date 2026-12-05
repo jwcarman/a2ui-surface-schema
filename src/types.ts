@@ -10,6 +10,15 @@ export type TypeRef = string | { array: TypeRef } | JsonSchema;
 /** How a component uses a bound path: it shows it, the user edits it, or both. */
 export type Mode = "read" | "write" | "readWrite";
 
+/**
+ * One rule of a `when` list: the type it gives when every pointer reaches the literal it names
+ * (`{ "match": { "/enableDate": true, "/enableTime": true }, "type": "dateTime" }`).
+ */
+export interface WhenRule {
+  match: Record<string, string | number | boolean | null>;
+  type: TypeRef;
+}
+
 /** One field of the records a generic component shows (a table column's `field`). */
 export interface FieldRule {
   /** Pointer into the component naming the field, `*` for each array item: `/columns/*\/field`. */
@@ -22,6 +31,8 @@ export interface FieldRule {
    */
   select?: string | string[];
   cases?: Record<string, TypeRef>;
+  /** Rules tried in order, the first whose literals all match picking the type; not with `select`. */
+  when?: WhenRule[];
   default?: TypeRef;
   nullable?: boolean;
   /** The record may lack the field. By default a named field is present (possibly null). */
@@ -37,12 +48,19 @@ export interface BindAnnotation {
    */
   select?: string | string[];
   cases?: Record<string, TypeRef>;
+  /**
+   * Rules tried in order, the first whose literals all match picking the type: a type picked by more than one
+   * literal. Not with `select`, which is an `invalidAnnotation` problem.
+   */
+  when?: WhenRule[];
   default?: TypeRef;
   nullable?: boolean;
   mode?: Mode;
   /**
-   * JSON Schema keywords added to the leaf (`minimum`, `maxLength`, ...). A value of `{ "@prop": "<pointer>" }`
-   * takes it from one of the component's literal props (a Slider's `max`).
+   * JSON Schema keywords added to the leaf (`minimum`, `maxLength`, ...). Anywhere inside, `{ "@prop": "<pointer>" }`
+   * takes a literal prop (a Slider's `max`), mapped through `cases` when it has them, and `{ "@props": "<pointer>" }`
+   * collects every literal a pointer with `*`s reaches (a ChoicePicker's option values). A keyword whose value reaches
+   * nothing usable is left out.
    */
   constraints?: Record<string, unknown>;
   /** The path holds records with these fields; `container` says how they are held. */
@@ -134,7 +152,9 @@ export type ProblemCode =
   /** One event name sent with contexts of different keys or types. */
   | "eventContextsDiffer"
   /** A template that repeats over somewhere other than the records it is declared to repeat over. */
-  | "templatePathMismatch";
+  | "templatePathMismatch"
+  /** An annotation that says one thing two ways (`when` and `select`). */
+  | "invalidAnnotation";
 
 export interface Problem {
   code: ProblemCode;

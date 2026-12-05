@@ -15,7 +15,16 @@ All notable changes to this project are documented in this file. The format foll
 - **`BASIC_CATALOG_SIDECAR`**: a sidecar for A2UI's v1.0 basic catalog, also published as
   `@jwcarman/a2ui-surface-schema/sidecars/basic-v1_0.json`. It types `Text.text` as any scalar, `Icon.name` as an icon
   name or `{svgPath}` (so binding it, as A2UI's examples do, isn't a problem), and `formatDate`'s `value` as a date or
-  timestamp. Every example A2UI publishes with the catalog derives with it cleanly, and the tests check that.
+  timestamp. `DateTimeInput.value` is what the picker writes, by its flags; `Slider.value` runs from `min` to `max`;
+  `ChoicePicker.value` takes its options' values. Every example A2UI publishes with the catalog derives with it
+  cleanly, and the tests check that.
+- **`when`** on an annotation or a field rule: ordered rules, each matching literal props by pointer, the first that
+  matches picking the type. A type picked by more than one prop, as a DateTimeInput's `enableDate` and `enableTime`
+  pick a date, a time or both. With `select` too, it's an `invalidAnnotation` problem (a new `ProblemCode`).
+- **Constraints read literals anywhere inside** (`{ "items": { "enum": ... } }`), and take two new forms:
+  `{ "@prop": "/variant", "cases": { "mutuallyExclusive": 1 } }` maps a literal through cases, and
+  `{ "@props": "/options/*/value" }` collects every literal a pointer reaches. A keyword whose literals reach nothing
+  usable is left out.
 - **Types that refine each other merge.** Two uses of a path whose types differ but share a value are no longer
   `conflictingTypes`. A bare type (`{ "type": "string" }`) gives way to a narrower one within it (a text field's string
   and `formatDate`'s date), and any other pair holds as `allOf`. `integer` is within `number`. Types no value has, a
@@ -26,6 +35,9 @@ All notable changes to this project are documented in this file. The format foll
 - **Breaking**: checks constrain `submit` and event contexts only, not `populate`. A form starts out unfilled, so an
   empty field that a `length`, `regex` or `email` check would refuse is valid data to populate it with. Constraints
   from an annotation's `constraints` still apply to all three.
+- **Breaking**: a pointer to a top-level prop the surface leaves out reaches the prop's catalog `default`, in
+  `select`, `when` and `@prop` (and a call's args, against the function's). A component that omitted a defaulted
+  prop used to fall to the annotation's `default` type; it now picks as the catalog's default says.
 
 ### Fixed
 

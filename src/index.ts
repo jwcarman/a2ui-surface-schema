@@ -18,4 +18,5 @@ export type {
   SurfaceComponent,
   SurfaceSchema,
   TypeRef,
+  WhenRule,
 } from "./types.js";

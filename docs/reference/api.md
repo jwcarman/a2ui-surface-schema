@@ -71,7 +71,7 @@ interface Problem {
 type ProblemCode =
   | "conflictingTypes" | "unknownComponent" | "missingChild" | "undeclaredProp" | "unexpectedBinding"
   | "outsideTemplate" | "emptyPath" | "unknownFunction" | "unknownValueType" | "sidecarMismatch"
-  | "eventContextsDiffer" | "templatePathMismatch";
+  | "eventContextsDiffer" | "templatePathMismatch" | "invalidAnnotation";
 ```
 
 [Unexpected Input](../guides/problems.md) says what each code means.
@@ -147,8 +147,9 @@ interface FunctionExtension {
 /** What one bindable prop's path holds. */
 interface BindAnnotation {
   type?: TypeRef;
-  select?: string;
+  select?: string | string[];
   cases?: Record<string, TypeRef>;
+  when?: WhenRule[];
   default?: TypeRef;
   nullable?: boolean;
   mode?: Mode;
@@ -161,11 +162,18 @@ interface BindAnnotation {
 interface FieldRule {
   name: string;
   type?: TypeRef;
-  select?: string;
+  select?: string | string[];
   cases?: Record<string, TypeRef>;
+  when?: WhenRule[];
   default?: TypeRef;
   nullable?: boolean;
   optional?: boolean;
+}
+
+/** The type a rule gives when every pointer reaches the literal it names; the first that matches picks. */
+interface WhenRule {
+  match: Record<string, string | number | boolean | null>;
+  type: TypeRef;
 }
 
 /** Annotations kept beside a catalog you don't own. */

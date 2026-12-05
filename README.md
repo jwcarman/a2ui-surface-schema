@@ -65,6 +65,7 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 | `sidecarMismatch` | a sidecar for a different catalog |
 | `eventContextsDiffer` | one event name sent with contexts of different keys or types |
 | `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
+| `invalidAnnotation` | an annotation that says one thing two ways (`when` and `select`) |
 
 To decide for yourself, pass `{ problems: "collect" }`: nothing is thrown, `problems` comes back beside schemas made
 as well as the input allows, and you can be as loud as you like about the codes that matter to you.

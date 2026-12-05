@@ -24,6 +24,19 @@ import { resolver, type Resolve } from "./valueTypes.js";
 type Json = Record<string, unknown>;
 type FunctionDefinition = NonNullable<CatalogDocument["functions"]>[string];
 
+/** The literals an annotation's pointers read (a component's props, or a call's args), with the catalog's defaults. */
+interface Literals {
+  values: unknown;
+  /** Each top-level prop's catalog `default`, for a pointer to a prop the surface leaves out. */
+  defaults: Json;
+}
+
+/** A constraint that reaches nothing usable, so its keyword is left out. */
+const OMIT = Symbol("omit");
+
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+
 /** A record's own entry: names come from the surface, so `constructor` must not find Object's. */
 const ownEntry = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined =>
   record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -179,6 +192,9 @@ const COMMON_PROPS: Record<string, JsonSchema> = {
 /** A schema that says nothing about its value (a check's `value` argument) takes a binding of anything. */
 const SHAPING = ["type", "enum", "const", "$ref", "properties", "items", "oneOf", "anyOf", "allOf"];
 
+/** What picks a type: a fixed one, a `when` list, or a `select`/`cases` pair, with a `default`. */
+type TypeRule = Pick<BindAnnotation, "type" | "select" | "cases" | "when" | "default">;
+
 interface Scope {
   /** Relative paths are read against this (a template's items: `/items/*`). */
   base: string;
@@ -245,7 +261,8 @@ class Walk {
       if (name === "id" || name === "component") continue;
       const annotation = ownEntry(binds, name);
       if (annotation !== undefined && isDynamic(value)) {
-        this.annotated(scope, `${component.id}.${name}`, value, annotation, component);
+        const literals = { values: component, defaults: this.defaultsOf(schema) };
+        this.annotated(scope, `${component.id}.${name}`, value, annotation, literals);
         continue;
       }
       const shape = ownEntry(props, name);
@@ -316,14 +333,48 @@ class Walk {
     return recordArray(this.resolve(container));
   }
 
-  /** The type a `select`/`cases` pair (or a fixed `type`) gives, for the item `stars` picks. */
-  typeOf(rule: Pick<BindAnnotation, "type" | "select" | "cases" | "default">, component: unknown, stars: number[]): JsonSchema {
+  /**
+   * The literal a pointer reaches, for the item `stars` picks; a top-level prop the surface leaves out reaches its
+   * catalog `default`.
+   */
+  reach(literals: Literals, pointer: string, stars: number[]): unknown {
+    const value = valueAt(literals.values, pointer, stars);
+    if (value !== undefined) return value;
+    const keys = pointer.split("/").filter(Boolean);
+    return keys.length === 1 ? ownEntry(literals.defaults, keys[0] as string) : undefined;
+  }
+
+  /** Each top-level prop's catalog `default`, gathered as `propsOf` gathers the props. */
+  defaultsOf(schema: JsonSchema): Json {
+    const defaults: Json = {};
+    const gather = (part: JsonSchema): void => {
+      const local = this.local(part);
+      if (local !== undefined) return gather(local);
+      if (isObject(part.properties)) {
+        // A prop with no default reaches nothing, as one that isn't there does.
+        for (const [name, prop] of Object.entries(part.properties)) defaults[name] = (prop as Json).default;
+      }
+      if (Array.isArray(part.allOf)) for (const inner of part.allOf) gather(inner as JsonSchema);
+    };
+    gather(schema);
+    return defaults;
+  }
+
+  /** The type a `when` list, a `select`/`cases` pair or a fixed `type` gives, for the item `stars` picks. */
+  typeOf(rule: TypeRule, literals: Literals, stars: number[]): JsonSchema {
     if (rule.type !== undefined) return this.resolve(rule.type);
+    if (rule.when !== undefined) {
+      const hit = rule.when.find((when) =>
+        Object.entries(when.match).every(([pointer, literal]) => this.reach(literals, pointer, stars) === literal),
+      );
+      if (hit !== undefined) return this.resolve(hit.type);
+      return rule.default === undefined ? {} : this.resolve(rule.default);
+    }
     // The first pointer that reaches a value picks: a record's own format, else its component's.
     // Stryker disable next-line ArrayDeclaration: a pointer that reaches nothing picks nothing either.
     const picked = [rule.select ?? []]
       .flat()
-      .map((pointer) => valueAt(component, pointer, stars))
+      .map((pointer) => this.reach(literals, pointer, stars))
       .find((value) => value !== undefined);
     const chosen =
       typeof picked === "string" || typeof picked === "number" || typeof picked === "boolean"
@@ -343,11 +394,21 @@ class Walk {
     source: string,
     value: { "@path": string } | { "@call": string; args?: Json },
     annotation: BindAnnotation,
-    literals: unknown,
+    literals: Literals,
   ): void {
     if (isCall(value)) {
       this.walkCall(scope, value);
       return;
+    }
+    const rules: TypeRule[] = annotation.fields === undefined ? [annotation] : [annotation, ...annotation.fields];
+    for (const rule of rules) {
+      if (rule.when !== undefined && rule.select !== undefined) {
+        this.problems.push({
+          code: "invalidAnnotation",
+          component: scope.component.id,
+          message: `${source} is annotated with both "when" and "select"; use one.`,
+        });
+      }
     }
     const mode = annotation.mode ?? "read";
     // A path the user edits is never needed to populate, so `write` and `readWrite` derive the same schemas.
@@ -368,17 +429,17 @@ class Walk {
 
   /** The record a generic component's literal props name the fields of; its fields are used as the path is. */
   record(
-    component: unknown,
+    literals: Literals,
     fields: FieldRule[],
     use: { source: string; reads: boolean; writes: boolean },
   ): ObjectNode {
     const source = use.source;
     let record = objectNode(source);
     for (const rule of fields) {
-      for (const match of matchAll(component, rule.name)) {
+      for (const match of matchAll(literals.values, rule.name)) {
         if (typeof match.value !== "string") continue;
         const field = leaf(
-          this.typeOf(rule, component, match.stars),
+          this.typeOf(rule, literals, match.stars),
           { ...use, optional: rule.optional === true, required: rule.optional !== true },
           rule.nullable ?? false,
         );
@@ -419,16 +480,40 @@ class Walk {
     return leaf(schema, { source });
   }
 
-  constraints(spec: Record<string, unknown>, component: unknown): JsonSchema {
+  /** An annotation's constraints, each `@prop` and `@props` read; a keyword that reaches nothing usable is left out. */
+  constraints(spec: Record<string, unknown>, literals: Literals): JsonSchema {
     const out: JsonSchema = {};
     for (const [keyword, value] of Object.entries(spec)) {
-      if (isObject(value) && typeof value["@prop"] === "string") {
-        // Stryker disable next-line ArrayDeclaration: a constraint's pointer has no `*` to take an index.
-        const literal = valueAt(component, value["@prop"], []);
-        if (literal !== undefined && !isBinding(literal) && !isCall(literal)) out[keyword] = literal;
-      } else {
-        out[keyword] = value;
-      }
+      const resolved = this.constraint(value, literals);
+      if (resolved !== OMIT) out[keyword] = resolved;
+    }
+    return out;
+  }
+
+  /** One constraint value, with the literals it takes read in: `OMIT` when any of them reaches nothing usable. */
+  constraint(value: unknown, literals: Literals): unknown {
+    if (Array.isArray(value)) {
+      const items = value.map((item) => this.constraint(item, literals));
+      return items.includes(OMIT) ? OMIT : items;
+    }
+    if (!isObject(value)) return value;
+    if (typeof value["@prop"] === "string") {
+      // Stryker disable next-line ArrayDeclaration: a constraint's pointer has no `*` to take an index.
+      const literal = this.reach(literals, value["@prop"], []);
+      if (literal === undefined || isDynamic(literal)) return OMIT;
+      if (!isObject(value.cases)) return literal;
+      return ownEntry(value.cases, String(literal)) ?? OMIT;
+    }
+    if (typeof value["@props"] === "string") {
+      const reached = matchAll(literals.values, value["@props"]).map((match) => match.value);
+      if (reached.length === 0 || !reached.every(isScalar)) return OMIT;
+      return [...new Set(reached)];
+    }
+    const out: Json = {};
+    for (const [key, inner] of Object.entries(value)) {
+      const resolved = this.constraint(inner, literals);
+      if (resolved === OMIT) return OMIT;
+      out[key] = resolved;
     }
     return out;
   }
@@ -719,7 +804,8 @@ class Walk {
     for (const [name, value] of Object.entries(call.args ?? {})) {
       const annotation = ownEntry(annotations, name);
       if (annotation !== undefined && isDynamic(value)) {
-        this.annotated(scope, `${scope.component.id}.${call["@call"]}.${name}`, value, annotation, call.args);
+        const literals = { values: call.args, defaults: isObject(argsSchema) ? this.defaultsOf(argsSchema) : {} };
+        this.annotated(scope, `${scope.component.id}.${call["@call"]}.${name}`, value, annotation, literals);
         continue;
       }
       const prop = ownEntry(declared, name);

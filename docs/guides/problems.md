@@ -36,6 +36,7 @@ interface Problem {
 | `sidecarMismatch` | a sidecar for a different catalog |
 | `eventContextsDiffer` | one event name sent with contexts of different keys or types |
 | `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
+| `invalidAnnotation` | an annotation that says one thing two ways (`when` and `select`) |
 
 ## Deciding for yourself
 
