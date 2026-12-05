@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
 ### Added
 
 - **`eventContextsDiffer`**: one event name sent with contexts of different keys, or a key holding different types,
@@ -16,15 +18,15 @@ All notable changes to this project are documented in this file. The format foll
   where the records are (`/jobs/data` for a page at `/jobs`) is a `templatePathMismatch` problem naming the path to
   write.
 
-### Fixed
-
-- An event context reading a path that a conflicting use kept out of the data model is typed `{}` instead of failing.
-
 ### Changed
 
 - **Breaking**: the extension's key is `com_jwcarman_valueSchema`, not `valueSchema`, on the catalog and on each
   component (`metadata.extensions.com_jwcarman_valueSchema`). A2UI v1.0 requires a third-party extension's key to be
   prefixed by its owner. A catalog still using `valueSchema` is read as having no annotations.
+
+### Fixed
+
+- An event context reading a path that a conflicting use kept out of the data model is typed `{}` instead of failing.
 
 ## [0.2.0] - 2026-12-04
 
