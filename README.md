@@ -46,6 +46,9 @@ The schemas are plain JSON Schema 2020-12, so any validator works ([Ajv](https:/
 networknt or everit on the JVM). `unresolved` lists the paths whose type nothing pins down; an annotation would
 tighten each.
 
+For the whole loop, the server code that checks the agent's data on the way out and the user's action on the way
+back, see the [end-to-end example](examples/end-to-end) (`npm run example`).
+
 ## Unexpected input
 
 A surface the agent wrote is untrusted, so unexpected input fails loudly. `surfaceSchema` walks the whole surface,

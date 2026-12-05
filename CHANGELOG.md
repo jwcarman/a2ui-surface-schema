@@ -8,6 +8,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **An end-to-end example** (`examples/end-to-end`, `npm run example`): the server code that checks an agent's data
+  model before it goes out and a user's action when it comes back, on A2UI's basic catalog, with a guide (End to End)
+  that walks through it. A test runs its cases, so it can't go stale.
 - **Function arguments** take annotations: `args` under a function's own `metadata.extensions.com_jwcarman_valueSchema`,
   or a sidecar's `functions` (`{ "formatDate": { "args": { "value": { "type": "date" } } } }`). An annotated arg types
   the path it's bound to, which a `DynamicValue` arg otherwise leaves unresolved. Its `select`, `cases` and `@prop`

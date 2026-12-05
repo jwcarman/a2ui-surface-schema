@@ -74,6 +74,7 @@ plugins:
         Start here:
           - index.md: what the library does and why
           - guides/getting-started.md: installing, a worked example, validating with Ajv
+          - guides/end-to-end.md: the server code that checks an agent's data before it goes out and a user's action when it comes back
           - guides/schemas.md: what populate, submit and events hold, and how uses of one path merge
         Types:
           - guides/type-sources.md: annotations, sidecars, inference from common types, function calls and checks
@@ -92,6 +93,7 @@ nav:
   - Home: index.md
   - Guides:
       - Getting Started: guides/getting-started.md
+      - End to End: guides/end-to-end.md
       - The Three Schemas: guides/schemas.md
       - Where Types Come From: guides/type-sources.md
       - The valueSchema Extension: guides/value-schema.md
