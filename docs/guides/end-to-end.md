@@ -42,8 +42,7 @@ export function prepare(surface: Surface): Outcome<Prepared> {
       issues: problems.map((problem) => ({ at: problem.component ?? problem.path ?? "/", message: problem.message })),
     };
   }
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  addFormats(ajv);
+  const ajv = new Ajv2020({ allErrors: true, strict: false, formats: fullFormats });
   return {
     ok: true,
     value: {
@@ -73,14 +72,25 @@ apply once the user has filled it in. `events.saveContact` is the context's exac
 
 ```ts
 export function beforeSend(prepared: Prepared, model: Model, update: DataModelUpdate): Outcome<Model> {
-  const next = apply(structuredClone(model), update);
-  return prepared.populate(next) ? { ok: true, value: next } : { ok: false, issues: issues(prepared.populate) };
+  const next = new DataModel(structuredClone(model));
+  try {
+    next.set(update.path ?? "/", update.value);
+  } catch (error) {
+    if (error instanceof A2uiDataError) return refuse(error.message);
+    throw error;
+  }
+  const value = next.get("/") as Model;
+  return prepared.populate(value) ? { ok: true, value } : { ok: false, issues: issues(prepared.populate) };
 }
 ```
 
 An `updateDataModel` sets the root, or one path. Checking it alone would miss what it leaves out, so `beforeSend`
 applies it to a copy of the model the server keeps, and checks the model the renderer would end up with. The model
 given is never changed: keep the new one only when it's accepted.
+
+The update is applied by `DataModel` from `@a2ui/web_core`, the renderer's own, so it lands exactly as it will on the
+client: `null` removes the path, an index builds a list, and a path the renderer refuses, such as one through
+`__proto__`, is refused here instead of reaching your server's objects.
 
 ```text
 ✓ accepted  a data model with what the surface shows
@@ -130,6 +140,8 @@ Here is what `npm run example` prints, with `forAgent`'s first line left out:
   - /: The surface sends no "deleteContact" event.
 ✗ refused  a save whose context has no id
   - /: must have required property 'id'
+✗ refused  a save with a name too long
+  - /name: must NOT have more than 80 characters
 ✗ refused  a save with an email that isn't one
   - /contact/email: must match format "email"
 ```
@@ -149,6 +161,8 @@ enough for an agent to correct its output on the next turn.
 
 ## Making it yours
 
+- The example uses `ajv`, `ajv-formats` and `@a2ui/web_core` (for `DataModel` and the basic catalog) beside this
+  package; add them to your server's dependencies.
 - Load your own catalog, and pass the sidecar that goes with it, or none if the catalog carries its own annotations.
 - Keep each surface's `Prepared` and data model beside the surface, by `surfaceId`, for as long as it lives.
 - The schemas are plain JSON Schema 2020-12, so a server in another language can use them the same way, with the

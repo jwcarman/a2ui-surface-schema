@@ -12,7 +12,8 @@ checks both directions, at two checkpoints:
    model sent with it (`sendDataModel`) against `submit`, which carries the form's checks.
 
 Both rest on `prepare`, which derives a surface's schemas once, with A2UI's basic catalog and
-`BASIC_CATALOG_SIDECAR`, and compiles them with Ajv.
+`BASIC_CATALOG_SIDECAR`, and compiles them with Ajv. `beforeSend` applies updates with `@a2ui/web_core`'s own
+`DataModel`, so they land as they will in the renderer.
 
 ## Run it
 

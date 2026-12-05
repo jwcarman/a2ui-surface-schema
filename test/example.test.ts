@@ -66,8 +66,37 @@ describe("the end-to-end example", () => {
       });
     });
 
-    it("removes a path an update gives no value", () => {
-      expect(beforeSend(prepared(), good, { path: "/contact/displayName" })).toEqual({ ok: false, issues: [missing] });
+    it("removes a path an update sets to null, as v1.0 says", () => {
+      expect(beforeSend(prepared(), good, { path: "/contact/displayName", value: null })).toEqual({
+        ok: false,
+        issues: [missing],
+      });
+    });
+
+    it("builds a list for an index, as the renderer does", () => {
+      expect(beforeSend(prepared(), good, { path: "/contact/topics/0", value: "news" })).toEqual({
+        ok: true,
+        value: { contact: { ...good.contact, topics: ["news"] } },
+      });
+    });
+
+    it("refuses a path the renderer would refuse", () => {
+      expect(beforeSend(prepared(), good, { path: "/contact/id/x", value: 1 })).toEqual({
+        ok: false,
+        issues: [{ at: "/", message: "Cannot set path '/contact/id/x': segment 'id' is a primitive value." }],
+      });
+    });
+
+    it("refuses a path through an object's prototype, leaving every object as it was", () => {
+      expect(beforeSend(prepared(), good, { path: "/__proto__/polluted", value: "yes" })).toEqual({
+        ok: false,
+        issues: [{ at: "/", message: "Forbidden path segment '__proto__' in path '/__proto__/polluted'." }],
+      });
+      expect(beforeSend(prepared(), { contact: {} }, { path: "/contact/__proto__", value: good.contact })).toEqual({
+        ok: false,
+        issues: [{ at: "/", message: "Forbidden path segment '__proto__' in path '/contact/__proto__'." }],
+      });
+      expect(Object.prototype).not.toHaveProperty("polluted");
     });
   });
 
@@ -113,6 +142,12 @@ describe("the end-to-end example", () => {
     it("refuses a context missing what the event carries", () => {
       expect(onAction(prepared(), action({ context: { name: "Ada" } }))).toEqual(
         refused("must have required property 'id'"),
+      );
+    });
+
+    it("refuses a context that fails the form's checks", () => {
+      expect(onAction(prepared(), action({ context: { id: "c-1", name: "A".repeat(81) } }))).toEqual(
+        refused("must NOT have more than 80 characters", "/name"),
       );
     });
 

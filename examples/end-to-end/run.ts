@@ -43,4 +43,5 @@ const submitted = (fields: object): DataModelMessage => ({ version: "1.0", surfa
 report("a save with the form filled in", onAction(surface, action(), submitted(form)));
 report("an event the surface never sends", onAction(surface, action({ name: "deleteContact" })));
 report("a save whose context has no id", onAction(surface, action({ context: { name: "Ada" } })));
+report("a save with a name too long", onAction(surface, action({ context: { id: "c-1", name: "A".repeat(81) } })));
 report("a save with an email that isn't one", onAction(surface, action(), submitted({ ...form, email: "ada" })));
