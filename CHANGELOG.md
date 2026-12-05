@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- **Signed release tarballs**: each GitHub release attaches the exact tarball npm publishes, with a Sigstore-signed SLSA
+  provenance beside it (`gh attestation verify <tarball> -R jwcarman/a2ui-surface-schema`).
 - **An end-to-end example** (`examples/end-to-end`, `npm run example`): the server code that checks an agent's data
   model before it goes out and a user's action when it comes back, on A2UI's basic catalog, with a guide (End to End)
   that walks through it. A test runs its cases, so it can't go stale.
