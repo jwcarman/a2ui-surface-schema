@@ -3,7 +3,7 @@
 import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 import { SurfaceSchemaError, surfaceSchema, type CatalogDocument, type SurfaceComponent } from "../src";
-import basic from "./fixtures/basic-catalog.json";
+import basic from "../node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basic/catalog.json";
 
 const catalog = basic as unknown as CatalogDocument;
 
@@ -88,7 +88,7 @@ describe("a catalog without annotations", () => {
         contact: {
           type: "object",
           properties: {
-            name: { type: "string", maxLength: 80 },
+            name: { type: "string", maxLength: 80, not: { enum: [null, "", []] } },
             email: { type: "string", format: "email" },
             subscribe: { type: "boolean" },
             topics: { type: "array", items: { type: "string" } },
@@ -133,7 +133,7 @@ describe("events", () => {
       save: {
         ...header,
         type: "object",
-        properties: { name: { type: "string", maxLength: 80 }, version: {} },
+        properties: { name: { type: "string", maxLength: 80, not: { enum: [null, "", []] } }, version: {} },
         required: ["name", "version"],
         additionalProperties: false,
       },

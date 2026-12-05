@@ -24,7 +24,7 @@ With no annotation, a prop's catalog schema decides:
 | `DynamicValue`, `DataBinding` | anything (`{}`) |
 | `anyOf` of several Dynamic types | any of them (`DynamicString` or `DynamicNumber` is `{"type": ["string", "number"]}`) |
 | a schema with no type keywords at all | anything (`{}`) |
-| `ChildList` as a template, `{"componentId", "path"}` | an array; the template's relative paths type its items |
+| `ChildList` as a template, `{"componentId", "path"}` | an array; the template's relative paths type its items, and `""` or `"."` binds an item itself |
 | `Child`, `ComponentId` | nothing; the walk follows the child |
 | `Action` | nothing itself; its event context and function call are walked |
 | a literal schema (`type`, `enum`, `properties`, ...) | a binding there is an `unexpectedBinding` problem |
@@ -57,13 +57,25 @@ events, not in populate (a field starts out unfilled):
 
 | Check | JSON Schema |
 | --- | --- |
-| `required` | the key is required in submit |
+| `required` | the key is required in submit, and isn't `null`, `""` or `[]` (`not: { enum: [null, "", []] }`) |
 | `email` | `format: "email"` |
-| `length` | `minLength`, `maxLength` |
+| `length` | `minLength`, `maxLength` for a string, `minItems`, `maxItems` for a list (both when the type isn't known) |
 | `numeric` | `minimum`, `maximum` |
-| `regex` | `pattern` |
+| `regex` | `pattern`, with `maxLength: 4096` |
+
+Each reads its arguments as A2UI's own validators (web_core's) do: `required` turns away an empty value, not only a
+missing one; `length` counts a list's items as well as a string's characters; and `regex` reads its pattern with the
+`u` flag and doesn't match a value over 4096 characters. An argument the check can't be read from is an `invalidCheck`
+problem, and the check adds nothing: a pattern that isn't a regular expression or is longer than 256 characters (the
+renderer's limit), or a length that isn't a whole number of 0 or more. A bound argument (`"min": {"@path": ...}`) isn't
+known until the user acts, so it adds nothing either.
 
 A check's `condition` bound straight to a path (`{"@path": "/form/valid"}`) makes that path a boolean.
+
+A `pattern` comes from the surface, so an agent can write one that takes a backtracking regex engine exponential time
+(`^(a+)+$`). The renderer refuses such patterns, but a validator on your server runs whatever the schema holds. When
+patterns come from an agent, give your validator a linear-time regex engine: Ajv takes one as its `code.regExp`
+option (`new Ajv({ code: { regExp: re2 } })`, with the `re2` package).
 
 ## Sidecars
 

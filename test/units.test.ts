@@ -87,13 +87,13 @@ const any = (source: string, use = {}) => leaf({}, { source, ...use });
 describe("merging", () => {
   it("combines how each use reads, writes, requires and allows a node", () => {
     const merged = merge("/a", string("x", { reads: true, optional: true }), string("y", { writes: true, required: true }), problems());
-    expect(merged).toMatchObject({ reads: true, writes: true, required: true, optional: false, sources: ["x", "y"] });
+    expect(merged).toMatchObject({ reads: true, writes: true, required: true, optional: false, sources: new Set(["x", "y"]) });
     const reversed = merge("/a", string("y", { writes: true }), string("x", { reads: true, optional: true }), problems());
     expect(reversed).toMatchObject({ reads: true, writes: true, required: false, optional: false });
     expect(merge("/a", string("x", { optional: true }), string("x", { optional: true }), problems())).toMatchObject({
       reads: false,
       optional: true,
-      sources: ["x"],
+      sources: new Set(["x"]),
     });
   });
 
@@ -137,8 +137,16 @@ describe("merging", () => {
 
   it("keeps a structure when an untyped use meets it, either way round", () => {
     const list = arrayNode(string("list"), "list");
-    expect(merge("/a", list, any("ctx", { reads: true }), problems())).toMatchObject({ kind: "array", reads: true, sources: ["list", "ctx"] });
-    expect(merge("/a", any("ctx", { reads: true }), list, problems())).toMatchObject({ kind: "array", reads: true, sources: ["ctx", "list"] });
+    expect(merge("/a", list, any("ctx", { reads: true }), problems())).toMatchObject({
+      kind: "array",
+      reads: true,
+      sources: new Set(["list", "ctx"]),
+    });
+    expect(merge("/a", any("ctx", { reads: true }), list, problems())).toMatchObject({
+      kind: "array",
+      reads: true,
+      sources: new Set(["ctx", "list"]),
+    });
     const object = objectNode("o");
     expect(merge("/a", any("ctx"), object, problems()).kind).toBe("object");
   });
@@ -221,7 +229,11 @@ describe("merging", () => {
     const node = merge("", string("a", { reads: true }), string("b"), problems());
     const root = insert(objectNode(""), ["rows", "*", "name"], node, problems());
     const rows = root.props.get("rows");
-    expect(rows).toMatchObject({ kind: "array", sources: ["a, b"], items: { kind: "object", sources: ["a, b"] } });
+    expect(rows).toMatchObject({
+      kind: "array",
+      sources: new Set(["a, b"]),
+      items: { kind: "object", sources: new Set(["a, b"]) },
+    });
     expect(lookup(root, ["rows", "*", "name"])).toBe(node);
     expect(lookup(root, ["rows"])).toBe(rows);
     expect(lookup(root, ["rows", "name"])).toBeUndefined();

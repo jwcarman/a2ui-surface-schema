@@ -144,21 +144,50 @@ const typeText = (types: Set<string>): string => (types.size === 0 ? "any" : [..
 const shapeText = (shape: Shaped): string =>
   shape.size === 0 ? "{}" : `{ ${[...shape].map(([key, types]) => `${key}: ${typeText(types)}`).join(", ")} }`;
 
-/** The JSON Schema keywords two bound arguments give, where each is a number. */
-function bounds(args: Json, min: string, max: string): JsonSchema {
+/** The JSON Schema keywords two bound arguments give, where each is a number: each bound to every keyword named. */
+function bounds(args: Json, min: string[], max: string[]): JsonSchema {
   const out: JsonSchema = {};
-  if (typeof args.min === "number") out[min] = args.min;
-  if (typeof args.max === "number") out[max] = args.max;
+  for (const keyword of min) if (typeof args.min === "number") out[keyword] = args.min;
+  for (const keyword of max) if (typeof args.max === "number") out[keyword] = args.max;
   return out;
 }
 
-/** The standard checks, as the constraints each puts on the value it checks. */
-const CHECKS: Record<string, (args: Json) => JsonSchema> = {
-  required: () => ({}),
+/** The longest pattern the renderer takes, and the longest value it matches one against (web_core's limits). */
+const MAX_PATTERN = 256;
+const MAX_MATCHED = 4096;
+
+/** A regex check's constraints, as the renderer reads the pattern (with the `u` flag); a message if it can't. */
+function regex(args: Json): JsonSchema | string {
+  // A bound pattern isn't known until the user acts, so there's nothing to constrain; nor is there with none.
+  if (args.pattern === undefined || isDynamic(args.pattern)) return {};
+  if (typeof args.pattern !== "string") return "a pattern that isn't a string";
+  if ([...args.pattern].length > MAX_PATTERN) return `a pattern longer than ${MAX_PATTERN} characters`;
+  try {
+    new RegExp(args.pattern, "u");
+  } catch {
+    return `a pattern that isn't a regular expression: "${args.pattern}"`;
+  }
+  return { pattern: args.pattern, maxLength: MAX_MATCHED };
+}
+
+/** A length bound: left out, bound (known only when the user acts), or a whole number of 0 or more. */
+const isCount = (value: unknown): boolean =>
+  value === undefined || isDynamic(value) || (Number.isInteger(value) && Number(value) >= 0);
+
+/**
+ * The standard checks, as the constraints each puts on the value it checks, as web_core's validators read them; a
+ * message saying what's wrong with the arguments when they can't be one.
+ */
+const CHECKS: Record<string, (args: Json) => JsonSchema | string> = {
+  required: () => ({ not: { enum: [null, "", []] } }),
   email: () => ({ format: "email" }),
-  regex: (args) => (typeof args.pattern === "string" ? { pattern: args.pattern } : {}),
-  length: (args) => bounds(args, "minLength", "maxLength"),
-  numeric: (args) => bounds(args, "minimum", "maximum"),
+  regex,
+  // A length counts a string's characters or a list's items.
+  length: (args) =>
+    isCount(args.min) && isCount(args.max)
+      ? bounds(args, ["minLength", "minItems"], ["maxLength", "maxItems"])
+      : "min and max that aren't whole numbers of 0 or more",
+  numeric: (args) => bounds(args, ["minimum"], ["maximum"]),
 };
 
 /** What a function's declared `returnType` gives a context value. */
@@ -190,6 +219,16 @@ const COMMON_PROPS: Record<string, JsonSchema> = {
   },
 };
 
+/** Keys the renderer refuses in a path (web_core's): as an object's key, each reaches into its prototype. */
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
+
+/** How deep the walk goes: components, values and calls nested in each other, and the keys of a path. */
+const MAX_DEPTH = 100;
+
+/** A component as the surface must give it; anything else in the list is a problem. */
+const isComponent = (value: unknown): value is SurfaceComponent =>
+  isObject(value) && typeof value.id === "string" && typeof value.component === "string";
+
 /** A schema that says nothing about its value (a check's `value` argument) takes a binding of anything. */
 const SHAPING = ["type", "enum", "const", "$ref", "properties", "items", "oneOf", "anyOf", "allOf"];
 
@@ -210,10 +249,20 @@ class Walk {
   readonly resolve: Resolve;
   readonly #catalog: CatalogDocument;
   readonly #sidecar: Options["sidecar"];
-  readonly #byId: Map<string, SurfaceComponent>;
-  readonly #visited = new Set<string>();
+  readonly #byId = new Map<string, SurfaceComponent>();
+  /** The ids visited at each base: a template's component is visited once per template it repeats in. */
+  readonly #visited = new Map<string, Set<string>>();
+  /** Every id visited anywhere: one visited inside a template isn't visited again at the top. */
+  readonly #seen = new Set<string>();
+  /** The components the templates being walked repeat. */
+  readonly #repeating = new Set<string>();
+  /** The ids reported as defined more than once. */
+  readonly #duplicated = new Set<string>();
+  #depth = 0;
+  /** Whether the walk has reported going too deep: it says so once. */
+  #tooDeep = false;
 
-  constructor(catalog: CatalogDocument, components: SurfaceComponent[], options: Options) {
+  constructor(catalog: CatalogDocument, components: unknown[], options: Options) {
     this.#catalog = catalog;
     this.#sidecar = options.sidecar?.catalogId === catalog.catalogId ? options.sidecar : undefined;
     if (options.sidecar !== undefined && this.#sidecar === undefined) {
@@ -222,7 +271,27 @@ class Walk {
         message: `The sidecar is for ${options.sidecar.catalogId}, not ${catalog.catalogId}; it was not used.`,
       });
     }
-    this.#byId = new Map(components.map((component) => [component.id, component]));
+    components.forEach((component, index) => {
+      if (!isComponent(component)) {
+        this.problems.push({
+          code: "invalidComponent",
+          message: `components[${index}] isn't a component: it needs a string "id" and a string "component".`,
+        });
+      } else if (this.#byId.has(component.id)) {
+        // Reported once per id, however many more times it's defined.
+        if (!this.#duplicated.has(component.id)) {
+          this.#duplicated.add(component.id);
+          this.problems.push({
+            code: "duplicateId",
+            component: component.id,
+            message: `"${component.id}" is defined more than once; the last definition is used.`,
+          });
+        }
+        this.#byId.set(component.id, component);
+      } else {
+        this.#byId.set(component.id, component);
+      }
+    });
     const types = {
       ...this.#sidecar?.types,
       ...catalog.metadata?.extensions?.com_jwcarman_valueSchema?.types,
@@ -232,19 +301,51 @@ class Walk {
     );
   }
 
-  run(components: SurfaceComponent[]): void {
+  /**
+   * Walks from `root`, then whatever it doesn't reach: first the components no template repeats, so a template's
+   * component is reached inside its template; then any left, whose template was never walked.
+   */
+  run(): void {
     const root = this.#byId.get("root");
     if (root !== undefined) this.visit(root, "");
-    for (const component of components) this.visit(component, "");
+    // Every template's componentId, and whatever else a prop's componentId holds: only an id can match one.
+    const repeated = new Set<unknown>();
+    for (const component of this.#byId.values()) {
+      for (const value of Object.values(component)) if (isObject(value)) repeated.add(value.componentId);
+    }
+    for (const component of this.#byId.values()) if (!repeated.has(component.id)) this.visit(component, "");
+    for (const component of this.#byId.values()) this.visit(component, "");
+  }
+
+  /** Runs `walk` one level deeper; past the limit, nothing is walked and the first component there is reported. */
+  nested(scope: { component: SurfaceComponent }, walk: () => void): void {
+    if (this.#depth >= MAX_DEPTH) {
+      if (!this.#tooDeep) {
+        this.#tooDeep = true;
+        this.problems.push({
+          code: "tooDeep",
+          component: scope.component.id,
+          message: `${scope.component.id} is nested more than ${MAX_DEPTH} levels deep; the walk goes no deeper there.`,
+        });
+      }
+      return;
+    }
+    this.#depth += 1;
+    walk();
+    this.#depth -= 1;
   }
 
   visit(component: SurfaceComponent, base: string): void {
     // A template's component is visited once per template it repeats in; elsewhere once.
-    const key = `${base}\u0000${component.id}`;
-    if (this.#visited.has(key) || (base === "" && [...this.#visited].some((seen) => seen.endsWith(`\u0000${component.id}`)))) {
-      return;
-    }
-    this.#visited.add(key);
+    const visited = this.#visited.get(base) ?? new Set<string>();
+    if (visited.has(component.id) || (base === "" && this.#seen.has(component.id))) return;
+    visited.add(component.id);
+    this.#visited.set(base, visited);
+    this.#seen.add(component.id);
+    this.nested({ component }, () => this.walkComponent(component, base));
+  }
+
+  walkComponent(component: SurfaceComponent, base: string): void {
     const schema = ownEntry(this.#catalog.components, component.component);
     if (schema === undefined) {
       this.problems.push({
@@ -416,7 +517,7 @@ class Walk {
     const use = { source, reads: true, writes: mode !== "read" };
     let node: Node;
     if (annotation.fields !== undefined) {
-      const record = this.record(literals, annotation.fields, use);
+      const record = this.record(scope, literals, annotation.fields, use);
       node = this.contain(annotation.container ?? "one", record, source);
       node.reads = true;
       node.writes = use.writes;
@@ -430,6 +531,7 @@ class Walk {
 
   /** The record a generic component's literal props name the fields of; its fields are used as the path is. */
   record(
+    scope: Scope,
     literals: Literals,
     fields: FieldRule[],
     use: { source: string; reads: boolean; writes: boolean },
@@ -439,6 +541,14 @@ class Walk {
     for (const rule of fields) {
       for (const match of matchAll(literals.values, rule.name)) {
         if (typeof match.value !== "string") continue;
+        if (FORBIDDEN.has(match.value)) {
+          this.problems.push({
+            code: "forbiddenKey",
+            component: scope.component.id,
+            message: `${source} names a field "${match.value}", which can't be used as a key.`,
+          });
+          continue;
+        }
         const field = leaf(
           this.typeOf(rule, literals, match.stars),
           { ...use, optional: rule.optional === true, required: rule.optional !== true },
@@ -668,25 +778,57 @@ class Walk {
     this.root = insert(
       this.root,
       keys,
-      arrayNode(objectNode(scope.component.id), scope.component.id, { reads: true }),
+      arrayNode({ ...objectNode(scope.component.id), guessed: true }, scope.component.id, { reads: true }),
       this.problems,
     );
+    if (this.#repeating.has(componentId)) {
+      this.problems.push({
+        code: "recursiveTemplate",
+        component: scope.component.id,
+        message:
+          `${scope.component.id} repeats "${componentId}" inside itself, which never ends; ` +
+          "a recursive template can't be typed.",
+      });
+      return;
+    }
+    this.#repeating.add(componentId);
     this.child(componentId, base, scope.component.id);
+    this.#repeating.delete(componentId);
   }
 
   /** An event's context reads paths; it needs them present, whatever type another use gives them. */
   action(scope: Scope, value: unknown): void {
     const action = value as Json | null | undefined;
     const event = action?.event;
-    if (isObject(event) && typeof event.name === "string") {
-      const context: Record<string, ContextValue> = {};
-      for (const [key, item] of Object.entries(isObject(event.context) ? event.context : {})) {
-        const found = this.contextValue(scope, item);
-        if (found !== undefined) context[key] = found;
-      }
-      this.sent.push({ name: event.name, component: scope.component.id, context });
-    }
+    if (isObject(event) && typeof event.name === "string") this.event(scope, event.name, event.context);
     if (isCall(action?.functionCall)) this.walkCall(scope, action.functionCall);
+  }
+
+  /** One event an action sends, with its context, unless its name or a context key can't be used as a key. */
+  event(scope: Scope, name: string, given: unknown): void {
+    const id = scope.component.id;
+    if (FORBIDDEN.has(name)) {
+      this.problems.push({
+        code: "forbiddenKey",
+        component: id,
+        message: `${id} sends an event named "${name}", which can't be used as a key.`,
+      });
+      return;
+    }
+    const context: Record<string, ContextValue> = {};
+    for (const [key, item] of Object.entries(isObject(given) ? given : {})) {
+      if (FORBIDDEN.has(key)) {
+        this.problems.push({
+          code: "forbiddenKey",
+          component: id,
+          message: `${id}'s "${name}" event carries "${key}", which can't be used as a key.`,
+        });
+        continue;
+      }
+      const found = this.contextValue(scope, item);
+      if (found !== undefined) context[key] = found;
+    }
+    this.sent.push({ name, component: id, context });
   }
 
   /** One value of an event's context: a path it reads, a call's return, or a literal sent as it is. */
@@ -756,8 +898,12 @@ class Walk {
     return node === undefined ? {} : populateSchema(node, true);
   }
 
-  /** A literal prop may hold bindings inside it (a ChoicePicker option's label). */
+  /** A literal prop may hold bindings inside it (a ChoicePicker option's label), however deep it nests. */
   literal(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
+    this.nested(scope, () => this.literalValue(scope, value, schema, writes));
+  }
+
+  literalValue(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
     if (isBinding(value) || isCall(value)) {
       this.problems.push({
         code: "unexpectedBinding",
@@ -790,6 +936,10 @@ class Walk {
 
   /** A function call's arguments are typed by the function's definition in the catalog. */
   walkCall(scope: Scope, call: { "@call": string; args?: Json }): void {
+    this.nested(scope, () => this.walkArgs(scope, call));
+  }
+
+  walkArgs(scope: Scope, call: { "@call": string; args?: Json }): void {
     if (call["@call"] === "@index") {
       if (scope.base === "") {
         this.problems.push({
@@ -844,6 +994,10 @@ class Walk {
    * constraint on a property also applies only when the property is there.
    */
   constrain(scope: Scope, call: { "@call": string; args?: Json }): void {
+    this.nested(scope, () => this.constrainBy(scope, call));
+  }
+
+  constrainBy(scope: Scope, call: { "@call": string; args?: Json }): void {
     const name = call["@call"];
     const args = call.args ?? {};
     if (name === "and" && Array.isArray(args.values)) {
@@ -858,8 +1012,14 @@ class Walk {
     const check = ownEntry(CHECKS, name);
     const target = args.value;
     if (check === undefined || !isBinding(target)) return;
+    const constraints = check(args);
+    if (typeof constraints === "string") {
+      const id = scope.component.id;
+      this.problems.push({ code: "invalidCheck", component: id, message: `${id}'s ${name} check has ${constraints}.` });
+      return;
+    }
     const node = leaf({}, { source: scope.component.id, required: name === "required" });
-    node.checks = check(args);
+    node.checks = constraints;
     this.add(scope, target["@path"], node);
   }
 
@@ -890,6 +1050,25 @@ class Walk {
     const keys = pathKeys(path, scope.base);
     if (keys.length === 0) {
       this.problems.push({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
+      return undefined;
+    }
+    const forbidden = keys.find((key) => FORBIDDEN.has(key));
+    if (forbidden !== undefined) {
+      this.problems.push({
+        code: "forbiddenKey",
+        component: id,
+        path,
+        message: `${id} binds "${path}", whose key "${forbidden}" the renderer refuses.`,
+      });
+      return undefined;
+    }
+    if (keys.length > MAX_DEPTH) {
+      this.problems.push({
+        code: "tooDeep",
+        component: id,
+        path,
+        message: `${id} binds a path more than ${MAX_DEPTH} keys deep, which isn't read.`,
+      });
       return undefined;
     }
     return keys;
@@ -930,12 +1109,13 @@ export function surfaceSchema(
   options: Options = {},
 ): SurfaceSchema {
   const walk = new Walk(catalog, components, options);
-  walk.run(components);
+  walk.run();
   // Events are typed once every use of a path is known, and comparing them can find problems too.
   const events = walk.events();
   if (walk.problems.length > 0 && options.problems !== "collect") throw new SurfaceSchemaError(walk.problems);
   const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
-  return {
+  // Copied, so changing a returned schema can't change the catalog, the sidecar or the next call's.
+  return structuredClone({
     populate: { ...header, ...populateSchema(walk.root) },
     submit: { ...header, ...submitSchema(walk.root) },
     events: Object.fromEntries(
@@ -943,5 +1123,5 @@ export function surfaceSchema(
     ),
     unresolved: unresolvedPaths(walk.root),
     problems: walk.problems,
-  };
+  });
 }

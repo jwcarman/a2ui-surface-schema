@@ -227,7 +227,7 @@ describe("checks", () => {
     expect(result.submit).toMatchObject({ required: ["n"] });
   });
 
-  it("ignore malformed rules, unknown checks and unbound targets", () => {
+  it("ignore malformed rules, unknown checks and unbound targets, and report arguments that can't be read", () => {
     const result = run([
       {
         id: "i",
@@ -250,7 +250,15 @@ describe("checks", () => {
       },
       { id: "j", component: "Input", value: { "@path": "/w" }, "@checks": { not: "a list" } },
     ]);
-    expect(result.problems).toEqual([]);
+    // Arguments a check can't be read from are problems: a pattern that isn't a string, a bound that isn't a number.
+    expect(result.problems).toEqual([
+      { code: "invalidCheck", component: "i", message: "i's regex check has a pattern that isn't a string." },
+      {
+        code: "invalidCheck",
+        component: "i",
+        message: "i's length check has min and max that aren't whole numbers of 0 or more.",
+      },
+    ]);
     expect(result.submit.properties).toEqual({ v: { type: "string", minLength: 2 }, w: { type: "string" } });
     expect(result.submit.required).toBeUndefined();
   });
@@ -816,5 +824,72 @@ describe("maps and select fallbacks", () => {
     expect(arrayFirst.problems.map((problem) => problem.message)).toEqual([
       "/s is used as an array (col, t) and as a map (c.data); keeping the first.",
     ]);
+  });
+
+  it("types a map's items by paths to entries named by any key, the map read first or last", () => {
+    const entries = { type: "object", properties: { x: { type: "string" } } };
+    const entriesFirst = run([
+      { id: "t", component: "Text", text: { "@path": "/s/abc/x" } },
+      { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+    ]);
+    expect(entriesFirst.problems).toEqual([]);
+    expect(entriesFirst.populate.properties).toEqual({ s: { type: "object", additionalProperties: entries } });
+    const mapFirst = run([
+      { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+      { id: "t", component: "Text", text: { "@path": "/s/abc/x" } },
+    ]);
+    expect(mapFirst.problems).toEqual([]);
+    expect(mapFirst.populate.properties).toEqual({ s: { type: "object", additionalProperties: entries } });
+    const money = { id: "list", component: "Chart", data: { "@path": "/m" }, series: [{ key: "x", format: "money" }] };
+    const entry = { id: "u", component: "Text", text: { "@path": "/m/abc/x" } };
+    expect(run([entry, money]).problems.map((problem) => problem.message)).toEqual([
+      '/m/*/x is used as {"type":"string"} (u) and as {"type":"integer"} (list.data); keeping the first.',
+    ]);
+    expect(run([money, entry]).problems.map((problem) => problem.message)).toEqual([
+      '/m/*/x is used as {"type":"integer"} (list.data) and as {"type":"string"} (u); keeping the first.',
+    ]);
+  });
+
+  it("stays a map when every use only indexes it, and isn't one once a use repeats over it", () => {
+    const indexed = run([
+      { id: "a", component: "Text", text: { "@path": "/s/0/x" } },
+      { id: "b", component: "Text", text: { "@path": "/s/1/x" } },
+      { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+    ]);
+    expect(indexed.problems).toEqual([]);
+    expect(indexed.populate.properties).toEqual({
+      s: { type: "object", additionalProperties: { type: "object", properties: { x: { type: "string" } } } },
+    });
+    const repeated = surfaceSchema(
+      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      [
+        { id: "a", component: "Text", text: { "@path": "/s/0/x" } },
+        { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },
+        { id: "t", component: "Text", text: { "@path": "x" } },
+        { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
+      ],
+      { problems: "collect" },
+    );
+    expect(repeated.problems.map((problem) => problem.message)).toEqual([
+      "/s is used as an array (a, col, t) and as a map (c.data); keeping the first.",
+    ]);
+  });
+
+  it("types an event's context reading one of a map's entries as its record", () => {
+    const result = surfaceSchema(
+      {
+        ...chart,
+        components: { ...chart.components, Button: { type: "object", properties: { action: common("Action") } } },
+      },
+      [
+        { id: "c", component: "Chart", data: { "@path": "/s" }, series: [{ key: "x" }] },
+        { id: "go", component: "Button", action: { event: { name: "go", context: { e: { "@path": "/s/abc" } } } } },
+      ],
+      { problems: "collect" },
+    );
+    expect(result.problems).toEqual([]);
+    expect((result.events.go as { properties: object }).properties).toEqual({
+      e: { type: "object", properties: { x: { type: "string" } }, required: ["x"] },
+    });
   });
 });

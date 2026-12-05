@@ -1,5 +1,7 @@
 # 001: A sidecar for the A2UI basic catalog
 
+**Status:** done, released in 0.4.0.
+
 ## Intent
 
 Ship a sidecar for the A2UI v1.0 basic catalog

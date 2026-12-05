@@ -12,8 +12,8 @@ interface Use {
   required: boolean;
   /** A record field the record may lack. */
   optional: boolean;
-  /** Where the uses came from, for problems. */
-  sources: string[];
+  /** Where the uses came from, for problems; merging adds to the earlier node's, in place. */
+  sources: Set<string>;
 }
 
 export type Leaf = Use & {
@@ -25,9 +25,13 @@ export type Leaf = Use & {
   /** What a check requires of it: these hold only on what a submit sends, since a field starts out unfilled. */
   checks: JsonSchema;
 };
-export type ObjectNode = Use & { kind: "object"; props: Map<string, Node> };
-/** An array of items, or (`keyed`) an object whose every value is an item: a map by id. */
-export type ArrayNode = Use & { kind: "array"; items: Node; keyed?: true };
+/** `guessed`: an object only because a template's items usually are; a plain value bound to the item replaces it. */
+export type ObjectNode = Use & { kind: "object"; props: Map<string, Node>; guessed?: true };
+/**
+ * An array of items, or (`keyed`) an object whose every value is an item: a map by id. `indexed`: known only from a
+ * path's index (`/items/0`), which a map's key could be too.
+ */
+export type ArrayNode = Use & { kind: "array"; items: Node; keyed?: true; indexed?: true };
 export type Node = Leaf | ObjectNode | ArrayNode;
 
 const noUse = (source: string): Use => ({
@@ -35,7 +39,7 @@ const noUse = (source: string): Use => ({
   writes: false,
   required: false,
   optional: false,
-  sources: [source],
+  sources: new Set([source]),
 });
 
 export function leaf(schema: JsonSchema, use: Partial<Use> & { source: string }, nullable = false): Leaf {
@@ -51,6 +55,12 @@ export function arrayNode(items: Node, source: string, use: Partial<Use> = {}): 
   return { ...noUse(source), ...use, kind: "array", items };
 }
 
+/** A template's item nothing has read a field of yet: only an object is guessed, and one that gains a field isn't. */
+const isGuess = (node: Node): boolean => (node as ObjectNode).guessed === true;
+
+/** A key that is an array index, as the renderer reads one (web_core's): `0`, `12`, but not `007`. */
+const isIndex = (key: string): boolean => /^(0|[1-9]\d*)$/.test(key);
+
 /** A leaf whose type nothing pins down: a DynamicValue, an event's context, a check's constraints alone. */
 const isAny = (node: Node): boolean => node.kind === "leaf" && Object.keys(node.schema).length === 0;
 
@@ -60,7 +70,8 @@ function mergeUse(a: Use, b: Use): Use {
     writes: a.writes || b.writes,
     required: a.required || b.required,
     optional: a.optional && b.optional,
-    sources: [...new Set([...a.sources, ...b.sources])],
+    // The later use's sources join the earlier's once the merge is done (`merge`), so a conflict names each apart.
+    sources: a.sources,
   };
 }
 
@@ -158,22 +169,29 @@ function mergeLeaves(a: Leaf, b: Leaf, use: Use): Leaf | undefined {
   };
 }
 
+/** The later object's props merged into the earlier's, in place: the walk owns both, and only keeps the result. */
 function mergeObjects(at: string, a: ObjectNode, b: ObjectNode, use: Use, problems: Problem[]): ObjectNode {
-  const props = new Map(a.props);
   for (const [key, node] of b.props) {
-    const earlier = props.get(key);
-    props.set(key, earlier === undefined ? node : merge(`${at}/${key}`, earlier, node, problems));
+    const earlier = a.props.get(key);
+    a.props.set(key, earlier === undefined ? node : merge(`${at}/${key}`, earlier, node, problems));
   }
-  return { ...use, kind: "object", props };
+  return { ...use, kind: "object", props: a.props };
 }
 
 /** The same node, structure kept, when it meets a use of the other kind: undefined if neither pins nothing down. */
 function mergeStructure(at: string, a: Node, b: Node, use: Use, problems: Problem[]): Node | undefined {
-  if (isAny(b)) return { ...a, ...use };
-  if (isAny(a)) return { ...b, ...use };
+  if (isAny(b) || isGuess(b)) return { ...a, ...use };
+  if (isAny(a) || isGuess(a)) return { ...b, ...use };
   if (a.kind === "object" && b.kind === "object") return mergeObjects(at, a, b, use, problems);
   if (a.kind === "array" && b.kind === "array" && a.keyed === b.keyed) {
-    return { ...a, ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
+    const merged: ArrayNode = { ...a, ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
+    // It's known to be an array, not a map, unless both uses only index it.
+    if (!b.indexed) delete merged.indexed;
+    return merged;
+  }
+  // An index into a map is one of its keys.
+  if (a.kind === "array" && b.kind === "array" && (a.indexed || b.indexed)) {
+    return { ...(a.keyed ? a : b), ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
   }
   // Only an array is ever keyed, so `keyed` alone says a node is a map.
   if ((a as ArrayNode).keyed && b.kind === "object") return mapWithEntries(at, a as ArrayNode, b, use, problems, true);
@@ -193,6 +211,10 @@ function mapWithEntries(
   problems: Problem[],
   mapFirst: boolean,
 ): ArrayNode {
+  // One entry shows it, so other entries needn't have it.
+  for (const entry of entries.props.values()) {
+    if (entry.kind === "object") for (const prop of entry.props.values()) prop.optional = true;
+  }
   const items = [...entries.props.values()].reduce(
     (held, node) => (mapFirst ? merge(`${at}/*`, held, node, problems) : merge(`${at}/*`, node, held, problems)),
     map.items,
@@ -205,15 +227,17 @@ export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
   const use = mergeUse(a, b);
   const merged =
     a.kind === "leaf" && b.kind === "leaf" ? mergeLeaves(a, b, use) : mergeStructure(at, a, b, use, problems);
-  if (merged !== undefined) return merged;
-  problems.push({
-    code: "conflictingTypes",
-    path: at || "/",
-    message:
-      `${at || "/"} is used as ${describe(a)} (${a.sources.join(", ")}) and as ${describe(b)} ` +
-      `(${b.sources.join(", ")}); keeping the first.`,
-  });
-  return { ...a, ...use };
+  if (merged === undefined) {
+    problems.push({
+      code: "conflictingTypes",
+      path: at || "/",
+      message:
+        `${at || "/"} is used as ${describe(a)} (${[...a.sources].join(", ")}) and as ${describe(b)} ` +
+        `(${[...b.sources].join(", ")}); keeping the first.`,
+    });
+  }
+  for (const source of b.sources) a.sources.add(source);
+  return merged ?? { ...a, ...use };
 }
 
 function describe(node: Node): string {
@@ -224,12 +248,17 @@ function describe(node: Node): string {
 
 /** Puts a node at a path's keys (`*` for an array's items), merging with whatever is there. */
 export function insert(root: ObjectNode, keys: string[], node: Node, problems: Problem[]): ObjectNode {
-  const source = node.sources.join(", ");
+  const source = [...node.sources].join(", ");
   const wrap = (index: number): Node => {
     if (index === keys.length) return node;
     const key = keys[index] as string;
     const inner = wrap(index + 1);
     if (key === "*") return arrayNode(inner, source);
+    if (isIndex(key)) {
+      // One item shows it, so other items needn't have it.
+      if (inner.kind === "object") for (const prop of inner.props.values()) prop.optional = true;
+      return { ...arrayNode(inner, source), indexed: true };
+    }
     const object = objectNode(source);
     object.props.set(key, inner);
     return object;
@@ -239,9 +268,19 @@ export function insert(root: ObjectNode, keys: string[], node: Node, problems: P
 
 // Writing it out.
 
+/** The lengths a check gives that a value of each type doesn't have: a string has no items, a list no characters. */
+const LENGTHS: Record<string, string[]> = { string: ["minItems", "maxItems"], array: ["minLength", "maxLength"] };
+
 /** The leaf's schema, its constraints (and its checks, for a submit), and null where every use allows it. */
 function leafSchema(node: Leaf, checked: boolean): JsonSchema {
-  const schema: JsonSchema = { ...node.schema, ...node.constraints, ...(checked ? node.checks : {}) };
+  const parts = [node.schema, node.constraints, checked ? node.checks : {}];
+  const schema: JsonSchema = Object.assign({}, ...parts);
+  // Each part's allOf holds, not only the last one's.
+  const allOf = parts.flatMap((part) => (Array.isArray(part.allOf) ? part.allOf : []));
+  if (allOf.length > 0) schema.allOf = allOf;
+  for (const [type, keywords] of Object.entries(LENGTHS)) {
+    if (schema.type === type) for (const keyword of keywords) delete schema[keyword];
+  }
   if (!node.nullable || Object.keys(schema).length === 0) return schema;
   const types = typeof schema.type === "string" ? [schema.type] : schema.type;
   // An enum or const would still turn null away, so only a bare type list takes it.
@@ -315,8 +354,9 @@ export function lookup(root: Node, keys: string[]): Node | undefined {
   let node: Node | undefined = root;
   for (const key of keys) {
     if (node === undefined) return undefined;
-    // Only an array has items and only an object has props; a leaf has neither.
-    node = key === "*" ? (node as ArrayNode).items : (node as ObjectNode).props?.get(key);
+    // An array's items are at `*` or an index, a map's at any key; only an object has props, and a leaf has neither.
+    if (node.kind === "array") node = key === "*" || node.keyed || isIndex(key) ? node.items : undefined;
+    else node = (node as ObjectNode).props?.get(key);
   }
   return node;
 }

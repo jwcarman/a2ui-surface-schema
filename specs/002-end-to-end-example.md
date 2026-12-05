@@ -1,5 +1,7 @@
 # 002: An end-to-end example
 
+**Status:** done, released in 0.4.0.
+
 ## Intent
 
 Show a newcomer, in five minutes, the code they'd write on their own server to use this library, and let them run it.

@@ -30,7 +30,8 @@ import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
 const { populate, submit, events } = surfaceSchema(catalog, surface.components);
 
 ajv.validate(populate, dataModel);                    // what the agent sends in
-ajv.validate(events[action.name], action.context);    // what the user sends back
+const event = Object.hasOwn(events, action.name) ? events[action.name] : undefined;
+event !== undefined && ajv.validate(event, action.context);    // what the user sends back
 ```
 
 ## What you get

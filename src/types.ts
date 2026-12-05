@@ -154,7 +154,19 @@ export type ProblemCode =
   /** A template that repeats over somewhere other than the records it is declared to repeat over. */
   | "templatePathMismatch"
   /** An annotation that says one thing two ways (`when` and `select`). */
-  | "invalidAnnotation";
+  | "invalidAnnotation"
+  /** An entry in the components list that isn't an object with a string `id` and a string `component`. */
+  | "invalidComponent"
+  /** Two components with one id; the last is used. */
+  | "duplicateId"
+  /** A template that repeats a component inside itself. */
+  | "recursiveTemplate"
+  /** Components, values or a path nested past the walk's limit (100). */
+  | "tooDeep"
+  /** A check whose arguments can't be a constraint: a pattern that isn't a regular expression, a bad length. */
+  | "invalidCheck"
+  /** `__proto__`, `constructor` or `prototype` as a path's key, an event's name or a context's key. */
+  | "forbiddenKey";
 
 export interface Problem {
   code: ProblemCode;

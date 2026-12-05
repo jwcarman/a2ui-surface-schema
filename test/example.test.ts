@@ -167,6 +167,13 @@ describe("the end-to-end example", () => {
       expect(onAction(prepared(), action(), { version: "1.0", surfaces: {} })).toEqual(
         refused('The data model sent has no surface "contact".'),
       );
+      expect(onAction(prepared(), action({ context: { name: "Ada" } }), { version: "1.0", surfaces: {} })).toEqual({
+        ok: false,
+        issues: [
+          { at: "/", message: "must have required property 'id'" },
+          { at: "/", message: 'The data model sent has no surface "contact".' },
+        ],
+      });
     });
   });
 });

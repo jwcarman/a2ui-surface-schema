@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-05
 
 ### Added
 
@@ -31,6 +31,13 @@ All notable changes to this project are documented in this file. The format foll
   `conflictingTypes`. A bare type (`{ "type": "string" }`) gives way to a narrower one within it (a text field's string
   and `formatDate`'s date), and any other pair holds as `allOf`. `integer` is within `number`. Types no value has, a
   string and a number, still conflict.
+- **Problems for input the renderer would refuse or never finish**, each a new `ProblemCode`: `invalidComponent` (a
+  component without a string `id` and `component`), `duplicateId` (an id defined twice; the last definition is used,
+  as the renderer's upsert does), `recursiveTemplate` (a template that repeats itself inside itself), `tooDeep` (more
+  than 100 levels of nesting, or a path more than 100 keys deep), `invalidCheck` (a check whose literal args aren't
+  what it takes: a `length` min that isn't a whole number, a `regex` pattern that isn't one) and `forbiddenKey` (a
+  path, event, context or field key of `__proto__`, `constructor` or `prototype`). Like every problem, they throw by
+  default.
 
 ### Changed
 
@@ -40,6 +47,13 @@ All notable changes to this project are documented in this file. The format foll
 - **Breaking**: a pointer to a top-level prop the surface leaves out reaches the prop's catalog `default`, in
   `select`, `when` and `@prop` (and a call's args, against the function's). A component that omitted a defaulted
   prop used to fall to the annotation's `default` type; it now picks as the catalog's default says.
+- **Breaking**: checks say what the renderer's checks say. `required` refuses `null`, `""` and `[]` as well as a missing
+  value (`{ "not": { "enum": [null, "", []] } }`). `length` bounds an array's items as well as a string's characters
+  (`minItems` and `maxItems` beside `minLength` and `maxLength`, whichever the type leaves). `regex` adds
+  `maxLength: 4096`, the longest value the renderer tests, and a pattern longer than 256 characters is an
+  `invalidCheck` problem. A literal arg of the wrong kind (a `max` of `"9"`), which used to be skipped, is one too.
+- **Breaking**: a path with a numeric key (`/rows/0/name`) types a list, as the renderer builds one, not an object with
+  a `"0"` property. Another use of the same path as a map keeps it a map.
 
 ### Fixed
 
@@ -51,6 +65,19 @@ All notable changes to this project are documented in this file. The format foll
   inside it read.
 - A boolean schema no longer crashes the walk: `true` allows anything, as `{}` does, and a prop whose schema is `false`
   is undeclared. A literal array whose `items` is `true` has the paths inside it read.
+- A recursive template, a deeply nested surface, or a component that is `null` or not an object no longer crashes the
+  walk; each is a problem instead.
+- Large surfaces derive in linear time. Merging copied every source list and object on each merge, so 40,000 bound
+  components took 45 seconds; they now take about 0.2.
+- An annotation's `allOf` is kept beside the `allOf` that merging types builds, instead of being overwritten.
+- A template over plain values (a list of strings) can bind each item with `""` or `"."`, as the renderer reads them.
+- The schemas returned share no objects with each other or with the library's internals, so changing one changes
+  nothing else.
+- An event's context reading one of a map's entries (`/byId/abc`) is typed as the map's record; it was `{}`.
+- A path to one of a map's entries by its key (`/byId/abc/name`) no longer makes every entry need `name`, as a path by
+  index (`/rows/0/name`) doesn't.
+- A component the root doesn't reach is walked after the ones it does, and a template's item component is walked
+  inside its template, whatever order the components come in.
 
 ## [0.3.0] - 2026-12-04
 

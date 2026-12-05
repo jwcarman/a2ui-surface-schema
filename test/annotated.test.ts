@@ -4,7 +4,7 @@ import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 import { surfaceSchema, type CatalogDocument, type Sidecar } from "../src";
 import extension from "../schema/value-schema.schema.json";
-import basic from "./fixtures/basic-catalog.json";
+import basic from "../node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basic/catalog.json";
 
 const dynamic = (type: string) => ({ $ref: `common_types.json#/$defs/Dynamic${type}` });
 

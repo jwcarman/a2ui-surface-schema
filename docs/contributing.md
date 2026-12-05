@@ -14,8 +14,8 @@ npm test
 [SonarCloud](https://sonarcloud.io/summary/new_code?id=jwcarman_a2ui-surface-schema), where the quality gate must
 pass.
 
-The tests check outputs and problem messages exactly. `test/fixtures/basic-catalog.json` is A2UI's v1.0 basic catalog
-as published by `@a2ui/web_core` 0.17.0 (Apache-2.0), so inference is tested against the real thing.
+The tests check outputs and problem messages exactly. They read A2UI's v1.0 basic catalog and its examples from
+`@a2ui/web_core` (a dev dependency, Apache-2.0), so inference is tested against the real thing.
 
 ## Mutation testing
 

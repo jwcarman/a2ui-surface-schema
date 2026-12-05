@@ -22,8 +22,9 @@ npm install
 npm run example
 ```
 
-It builds the package, then prints each case, accepted or refused, with what would go back to the agent. Node runs the
-TypeScript as it is, which needs Node 22.18 or later.
+It builds the package, then prints each case, accepted or refused. A refusal of the agent's data shows the message
+that goes back to the agent; a refusal of the user's action shows what the server would log. Node runs the TypeScript
+as it is, which needs Node 22.18 or later.
 
 ## The files
 

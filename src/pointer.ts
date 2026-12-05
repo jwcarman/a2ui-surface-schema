@@ -1,8 +1,11 @@
 // JSON Pointers: a data-model path's keys, and pointers into a component with `*` for each array item.
 
-/** A path's keys, unescaped; a relative path (in a template) is read against the template's items. */
+/**
+ * A path's keys, unescaped; a relative path (in a template) is read against the template's items, and `""` or `"."` is
+ * the item itself, as the renderer reads them.
+ */
 export function pathKeys(path: string, scope: string): string[] {
-  const absolute = path.startsWith("/") ? path : `${scope}/${path}`;
+  const absolute = path.startsWith("/") ? path : `${scope}/${path === "." ? "" : path}`;
   return absolute
     .split("/")
     .filter((key) => key.length > 0)

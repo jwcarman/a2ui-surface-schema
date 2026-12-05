@@ -14,6 +14,8 @@ What the data model must hold for the surface to render completely. Use it to ch
   inputs edit is optional: the renderer creates it as the user types.
 - A path an event reads is required, whatever its type, since the event can't be sent without it.
 - A template's list is required, even when its items bind nothing.
+- An index in a path (`/items/0/name`) reads a list, as the renderer builds one for it. Only that item is known to
+  hold `name`, so the list's other items needn't; a template over the same list can still require it.
 - Checks don't apply here. A field starts out unfilled (an empty name, a half-typed email), and the data that
   populates a surface is that starting state. Checks hold on what the user sends: submit and events.
 - Constraints from an annotation do apply, since they say what the value is (a Slider's `minimum`), not what the user
@@ -25,8 +27,10 @@ What the paths the user edits hold when they act. Use it to check a whole form's
 
 - Only paths some input edits are here, with the objects and arrays that hold them.
 - A key is **required** when a `required` check names it, or when it holds such a key.
-- Checks become JSON Schema keywords: `email` is `format: "email"`, `length` is `minLength`/`maxLength`, `numeric` is
-  `minimum`/`maximum`, `regex` is `pattern`. Inside an `and`, each part applies; `or` and `not` add nothing, since
+- Checks become JSON Schema keywords, as A2UI's validators read them: `required` turns away `null`, `""` and `[]`,
+  `email` is `format: "email"`, `length` is `minLength`/`maxLength` (`minItems`/`maxItems` for a list), `numeric` is
+  `minimum`/`maximum`, `regex` is `pattern` (on at most 4096 characters). See
+  [Checks](type-sources.md#checks). Inside an `and`, each part applies; `or` and `not` add nothing, since
   JSON Schema can't say them about one value without losing the others.
 - One `or` is read: `or(not(required(x)), check(x))`, "empty, or valid", is how an optional field keeps its check
   without blocking an empty value. It becomes the check's keyword, which JSON Schema also applies only when `x` is
@@ -66,7 +70,7 @@ reports a `conflictingTypes` problem and keeps the first use's type. Otherwise:
 | two other types some value has (`{ "type": "integer" }` and `{ "type": "number", "minimum": 1 }`) | both, as `allOf`, the first use's first |
 | an object and an object | their keys, each merged in turn |
 | an array and an array | their items, merged |
-| a map and paths to some of its entries (`/byId/abc/name`) | the map, each entry merged into its items |
+| a map and paths to some of its entries (`/byId/abc/name`) | the map, each entry merged into its items; only that entry is known to hold `name`, so the others needn't |
 | a map and an array | a conflict |
 | an object or an array, and `{}` | the object or array |
 | two bounds (`minimum`, `maxLength`, ...) | the tighter one |

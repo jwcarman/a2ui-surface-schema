@@ -37,8 +37,10 @@ import { surfaceSchema } from "@jwcarman/a2ui-surface-schema";
 
 const { populate, submit, events, unresolved } = surfaceSchema(catalog, surface.components);
 
-// When an action arrives from the renderer:
-ajv.validate(events[action.name], action.context);
+// When an action arrives from the renderer. Its name comes from the client, so look it up as an own key: a name
+// like "toString" would otherwise find Object's.
+const event = Object.hasOwn(events, action.name) ? events[action.name] : undefined;
+if (event === undefined || !ajv.validate(event, action.context)) refuse(action);
 ```
 
 `catalog` is an A2UI v1.0 catalog document, `surface.components` the components of an `updateComponents` message.
@@ -69,6 +71,12 @@ then throws a `SurfaceSchemaError` listing every problem it found, each with a `
 | `eventContextsDiffer` | one event name sent with contexts of different keys or types |
 | `templatePathMismatch` | a template repeating over somewhere other than the records it's declared to repeat over |
 | `invalidAnnotation` | an annotation that says one thing two ways (`when` and `select`) |
+| `invalidComponent` | an entry in the components list that isn't an object with a string `id` and `component` |
+| `duplicateId` | two components with one id |
+| `recursiveTemplate` | a template that repeats a component inside itself |
+| `tooDeep` | components, values or calls nested more than 100 deep, or a path of more than 100 keys |
+| `invalidCheck` | a check whose arguments can't be read: a pattern that isn't a regular expression, a bad length |
+| `forbiddenKey` | `__proto__`, `constructor` or `prototype` as a path's key, a field's name, an event's name or a context's key |
 
 To decide for yourself, pass `{ problems: "collect" }`: nothing is thrown, `problems` comes back beside schemas made
 as well as the input allows, and you can be as loud as you like about the codes that matter to you.
@@ -195,7 +203,7 @@ Published on npm; the latest release is in the [changelog](CHANGELOG.md). Before
 API, and it may well change once the first real catalog (roux's) adopts the `valueSchema` extension. Not yet done:
 
 - parity with roux's `surfaceTypes` test suite;
-- a validation helper wrapping a validator around the schemas;
+- a validation helper wrapping a validator around the schemas.
 
 ## Development
 
@@ -205,5 +213,4 @@ any output are marked in the source with a `Stryker disable` comment that says w
 
 ## License
 
-Apache-2.0. The test fixture `test/fixtures/basic-catalog.json` is the A2UI v1.0 basic catalog as published by
-`@a2ui/web_core` 0.17.0, also Apache-2.0.
+Apache-2.0.

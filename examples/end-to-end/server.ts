@@ -144,9 +144,10 @@ export function onAction(
   const found = event(action.context) ? [] : issues(event);
   if (dataModel !== undefined) {
     if (!Object.hasOwn(dataModel.surfaces, prepared.surfaceId)) {
-      return refuse(`The data model sent has no surface "${prepared.surfaceId}".`);
+      found.push({ at: "/", message: `The data model sent has no surface "${prepared.surfaceId}".` });
+    } else if (!prepared.submit(dataModel.surfaces[prepared.surfaceId])) {
+      found.push(...issues(prepared.submit));
     }
-    if (!prepared.submit(dataModel.surfaces[prepared.surfaceId])) found.push(...issues(prepared.submit));
   }
   return found.length === 0 ? { ok: true, value: action } : { ok: false, issues: found };
 }

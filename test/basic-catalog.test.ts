@@ -52,7 +52,12 @@ const examples = readdirSync(`${basic}examples`)
   .sort((a, b) => a.localeCompare(b))
   .map((file) => {
     const { messages } = readJson(`${basic}examples/${file}`) as Example;
-    const components = messages.flatMap((message) => message.updateComponents?.components ?? []);
+    // A later updateComponents replaces a component by id, as the renderer applies it.
+    const byId = new Map<string, SurfaceComponent>();
+    for (const message of messages) {
+      for (const component of message.updateComponents?.components ?? []) byId.set(component.id, component);
+    }
+    const components = [...byId.values()];
     return { file, components, data: dataModel(messages) };
   });
 

@@ -20,7 +20,8 @@ function surfaceSchema(
 Derives the schemas for one surface.
 
 - `catalog`: an A2UI v1.0 catalog document, as JSON.
-- `components`: the surface's components, as an `updateComponents` message sends them.
+- `components`: the surface's components, as an `updateComponents` message sends them, each id once. For a surface
+  sent in several messages, apply them by id first, as the renderer does: a later component replaces an earlier one.
 - `options`: see [`Options`](#options).
 
 Throws a [`SurfaceSchemaError`](#surfaceschemaerror) if it finds any unexpected input, unless
@@ -71,7 +72,8 @@ interface Problem {
 type ProblemCode =
   | "conflictingTypes" | "unknownComponent" | "missingChild" | "undeclaredProp" | "unexpectedBinding"
   | "outsideTemplate" | "emptyPath" | "unknownFunction" | "unknownValueType" | "sidecarMismatch"
-  | "eventContextsDiffer" | "templatePathMismatch" | "invalidAnnotation";
+  | "eventContextsDiffer" | "templatePathMismatch" | "invalidAnnotation" | "invalidComponent" | "duplicateId"
+  | "recursiveTemplate" | "tooDeep" | "invalidCheck" | "forbiddenKey";
 ```
 
 [Unexpected Input](../guides/problems.md) says what each code means.

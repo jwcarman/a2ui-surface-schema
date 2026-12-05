@@ -2,7 +2,7 @@
 // references in a catalog's schemas, and merging uses of different kinds.
 import { describe, expect, it } from "vitest";
 import { surfaceSchema, type CatalogDocument, type SurfaceComponent } from "../src";
-import basic from "./fixtures/basic-catalog.json";
+import basic from "../node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basic/catalog.json";
 
 const catalog = basic as unknown as CatalogDocument;
 const dynamicValue = { $ref: "common_types.json#/$defs/DynamicValue" };
@@ -47,7 +47,7 @@ describe("checks", () => {
     expect((result.submit.properties as Record<string, unknown>).form).toEqual({
       type: "object",
       properties: {
-        code: { type: "string", pattern: "^[A-Z]+$" },
+        code: { type: "string", pattern: "^[A-Z]+$", maxLength: 4096 },
         age: { type: "number", minimum: 18, maximum: 99 },
       },
     });
