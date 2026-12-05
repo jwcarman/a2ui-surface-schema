@@ -65,3 +65,51 @@ export function prepare(surface: Surface): Outcome<Prepared> {
     },
   };
 }
+
+/** A surface's data model, as the server keeps it. */
+export type Model = Record<string, unknown>;
+
+/** The body of an `updateDataModel` message: a value for the root, or for one JSON Pointer path. */
+export interface DataModelUpdate {
+  path?: string;
+  value?: unknown;
+}
+
+/**
+ * Applies an update the agent wants to send to a copy of the model, and checks the result against `populate`.
+ * Accepted: the new model, to keep and send. Refused: why. The model given is never changed.
+ */
+export function beforeSend(prepared: Prepared, model: Model, update: DataModelUpdate): Outcome<Model> {
+  const next = apply(structuredClone(model), update);
+  return prepared.populate(next) ? { ok: true, value: next } : { ok: false, issues: issues(prepared.populate) };
+}
+
+/** Turns the issues into a message the server can hand back to the agent, so it can fix its output. */
+export function forAgent(found: Issue[]): string {
+  return ["Your output was refused. Fix these and send it again:", ...found.map((i) => `- ${i.at}: ${i.message}`)].join(
+    "\n",
+  );
+}
+
+/** The model an update leaves: no path (or `/`) sets the root; a path without a value removes that key. */
+function apply(model: Model, update: DataModelUpdate): Model {
+  if (update.path === undefined || update.path === "/") return update.value as Model;
+  const keys = update.path
+    .split("/")
+    .slice(1)
+    .map((key) => key.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const last = keys.pop() as string;
+  let parent: Record<string, unknown> = model;
+  for (const key of keys) {
+    const child = parent[key];
+    parent = typeof child === "object" && child !== null ? (child as Record<string, unknown>) : (parent[key] = {});
+  }
+  if ("value" in update) parent[last] = update.value;
+  else delete parent[last];
+  return model;
+}
+
+/** The errors from a validator's last run, as issues. */
+function issues(validate: ValidateFunction): Issue[] {
+  return (validate.errors ?? []).map((error) => ({ at: error.instancePath || "/", message: error.message ?? "" }));
+}
