@@ -80,7 +80,8 @@ jobs:
         run: |
           npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
           mkdir dist-release
-          echo "tarball=dist-release/$(npm pack --pack-destination dist-release --silent)" >> "$GITHUB_OUTPUT"
+          # ./ makes npm read it as a file: dist-release/x.tgz alone reads as a GitHub repository (owner/repo).
+          echo "tarball=./dist-release/$(npm pack --pack-destination dist-release --silent)" >> "$GITHUB_OUTPUT"
       - name: Publish
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
