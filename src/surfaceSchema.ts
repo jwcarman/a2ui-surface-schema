@@ -6,9 +6,19 @@ import { checkedCatalog, checkedComponent, checkedFunction, checkedSidecar } fro
 import { parseTemplate } from "./expression.js";
 import { refusal } from "./regex.js";
 import { baseOf, matchAll, pathKeys, pointerOf, valueAt, type Match } from "./pointer.js";
-import { arrayNode, checkedFor, eventSchema, insert, leaf, lookup, mergeConstraints, objectNode } from "./tree.js";
-import { populateSchema } from "./tree.js";
-import { submitSchema, unresolvedPaths } from "./tree.js";
+import {
+  arrayNode,
+  checkedFor,
+  eventSchema,
+  insert,
+  leaf,
+  lookup,
+  mergeConstraints,
+  objectNode,
+  populateSchema,
+  submitSchema,
+  unresolvedPaths,
+} from "./tree.js";
 import type { Node, ObjectNode } from "./tree.js";
 import { SurfaceSchemaError } from "./types.js";
 import type {
@@ -167,14 +177,17 @@ function sameShape(left: Shaped, right: Shaped): boolean {
 
 const typeText = (types: Set<string>): string => (types.size === 0 ? "any" : [...types].join(" | "));
 
-const shapeText = (shape: Shaped): string =>
-  shape.size === 0 ? "{}" : `{ ${[...shape].map(([key, types]) => `${key}: ${typeText(types)}`).join(", ")} }`;
+const shapeText = (shape: Shaped): string => {
+  if (shape.size === 0) return "{}";
+  const fields = [...shape].map(([key, types]) => `${key}: ${typeText(types)}`);
+  return `{ ${fields.join(", ")} }`;
+};
 
 /** The longest value the renderer matches a pattern against, in code points (web_core's limit). */
 const MAX_MATCHED = 4096;
 
 /** The renderer's own email test (web_core's validateEmail), not JSON Schema's `email` format. */
-const EMAIL = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$";
+const EMAIL = String.raw`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`;
 
 /** What a check says of its value: `exact` unless an argument is bound, and so not known until the user acts. */
 interface Tested {
@@ -231,7 +244,7 @@ const isNothing = (schema: JsonSchema): boolean => isObject(schema.not) && isAny
 function allOf(parts: JsonSchema[]): JsonSchema {
   if (parts.some(isNothing)) return NOTHING;
   // Each part holds: a bound the tighter of two, any other keyword both (allOf).
-  return parts.reduce(mergeConstraints, {});
+  return parts.reduce<JsonSchema>((merged, part) => mergeConstraints(merged, part), {});
 }
 
 function anyOf(parts: JsonSchema[]): JsonSchema {
@@ -344,6 +357,23 @@ function concrete(pointer: string, stars: number[]): string {
     .split("/")
     .map((segment) => (segment === "*" ? String(stars[star++]) : segment))
     .join("/");
+}
+
+/** `{"@props": pointer}`: every literal a pointer with `*` reaches, without duplicates. */
+function propsConstraint(pointer: string, literals: Literals): unknown {
+  const reached = matchAll(literals.values, pointer).map((match) => match.value);
+  if (reached.length === 0 || !reached.every(isScalar)) return OMIT;
+  return [...new Set(reached)];
+}
+
+/** The shape one of A2UI's common types gives by its name: a Dynamic* type, a child, a child list or an action. */
+function namedShape(name: string | undefined): Shape | undefined {
+  const dynamic = ownEntry(DYNAMIC, String(name));
+  if (dynamic !== undefined) return { kind: "dynamic", schema: dynamic };
+  if (name === "ChildList") return { kind: "childList" };
+  if (name === "Child" || name === "ComponentId") return { kind: "child" };
+  if (name === "Action") return { kind: "action" };
+  return undefined;
 }
 
 class Walk {
@@ -504,9 +534,16 @@ class Walk {
         this.annotated(scope, source, match.value, annotation, literals, checkable && key === "value", match.stars);
       }
     }
+    this.walkProps(scope, props, checkable);
+    this.checkTemplates(scope, templates, binds);
+  }
+
+  /** A component's props that no annotation types, each as the catalog declares it. */
+  walkProps(scope: Scope, props: Record<string, Shape>, checkable: boolean): void {
+    const component = scope.component;
     for (const [name, value] of Object.entries(component)) {
       // A prop an annotation types is walked as the annotation says.
-      if (name === "id" || name === "component" || claimed.has(value)) continue;
+      if (name === "id" || name === "component" || scope.claimed.has(value)) continue;
       const shape = ownEntry(props, name);
       if (shape === undefined) {
         this.problems.push({
@@ -519,7 +556,6 @@ class Walk {
       // Without an annotation, an input's `value` is the one prop the user edits.
       this.walkValue(scope, value, shape, checkable && name === "value");
     }
-    this.checkTemplates(scope, templates, binds);
   }
 
   // Annotations.
@@ -769,20 +805,8 @@ class Walk {
       return items.includes(OMIT) ? OMIT : items;
     }
     if (!isObject(value)) return value;
-    if (typeof value["@prop"] === "string") {
-      // Stryker disable next-line ArrayDeclaration: a constraint's pointer has no `*` to take an index.
-      const literal = this.reach(literals, value["@prop"], []);
-      if (literal === undefined || isDynamic(literal)) return OMIT;
-      if (!isObject(value.cases)) return literal;
-      // A case is named by a scalar or null: an object or a list names none.
-      if (literal !== null && !isScalar(literal)) return OMIT;
-      return ownEntry(value.cases, String(literal)) ?? OMIT;
-    }
-    if (typeof value["@props"] === "string") {
-      const reached = matchAll(literals.values, value["@props"]).map((match) => match.value);
-      if (reached.length === 0 || !reached.every(isScalar)) return OMIT;
-      return [...new Set(reached)];
-    }
+    if (typeof value["@prop"] === "string") return this.propConstraint(value["@prop"], value.cases, literals);
+    if (typeof value["@props"] === "string") return propsConstraint(value["@props"], literals);
     const out: Json = {};
     for (const [key, inner] of Object.entries(value)) {
       const resolved = this.constraint(inner, literals);
@@ -790,6 +814,17 @@ class Walk {
       out[key] = resolved;
     }
     return out;
+  }
+
+  /** `{"@prop": pointer}`: the literal it reaches, through its `cases` when it has them. */
+  propConstraint(pointer: string, cases: unknown, literals: Literals): unknown {
+    // Stryker disable next-line ArrayDeclaration: a constraint's pointer has no `*` to take an index.
+    const literal = this.reach(literals, pointer, []);
+    if (literal === undefined || isDynamic(literal)) return OMIT;
+    if (!isObject(cases)) return literal;
+    // A case is named by a scalar or null: an object or a list names none.
+    if (literal !== null && !isScalar(literal)) return OMIT;
+    return ownEntry(cases, String(literal)) ?? OMIT;
   }
 
   // Inference from the catalog's JSON Schema.
@@ -848,14 +883,18 @@ class Walk {
   shape(schema: JsonSchema): Shape {
     // A boolean schema: `true` allows anything, as `{}` does (`false` props are left out of the props).
     if (!isObject(schema)) return { kind: "dynamic", schema: {} };
-    const name = refName(schema);
-    const dynamic = ownEntry(DYNAMIC, String(name));
-    if (dynamic !== undefined) return { kind: "dynamic", schema: dynamic };
-    if (name === "ChildList") return { kind: "childList" };
-    if (name === "Child" || name === "ComponentId") return { kind: "child" };
-    if (name === "Action") return { kind: "action" };
+    const named = namedShape(refName(schema));
+    if (named !== undefined) return named;
     const local = this.local(schema);
     if (local !== undefined) return this.following(local, { kind: "dynamic", schema: {} }, () => this.shape(local));
+    const composed = this.composedShape(schema);
+    if (composed !== undefined) return composed;
+    if (!SHAPING.some((keyword) => keyword in schema)) return { kind: "dynamic", schema: {} };
+    return { kind: "literal", schema };
+  }
+
+  /** The shape a union or an `allOf` gives, when one does. */
+  composedShape(schema: JsonSchema): Shape | undefined {
     // A union reads the same under either keyword: a serialized catalog writes anyOf, the basic catalog's Icon oneOf.
     for (const branches of [schema.anyOf, schema.oneOf]) {
       const union = Array.isArray(branches) ? this.union(branches.filter(isObject)) : undefined;
@@ -867,8 +906,7 @@ class Walk {
         if (inner.kind !== "literal") return inner;
       }
     }
-    if (!SHAPING.some((keyword) => keyword in schema)) return { kind: "dynamic", schema: {} };
-    return { kind: "literal", schema };
+    return undefined;
   }
 
   /**
@@ -1134,12 +1172,11 @@ class Walk {
       if (shapes.length > 1) {
         const listed = shapes.map(({ shape, component }) => `${shapeText(shape)} by ${component}`).join(", ");
         const others = more.get(name);
+        const rest = others === undefined ? "" : `, and ${others} more`;
         this.problems.push({
           code: "eventContextsDiffer",
           component: (shapes[1] as { component: string }).component,
-          message:
-            `"${name}" is sent with different contexts: ${listed}${others === undefined ? "" : `, and ${others} more`}; ` +
-            "give each its own event name.",
+          message: `"${name}" is sent with different contexts: ${listed}${rest}; ` + "give each its own event name.",
         });
       }
     }
@@ -1243,42 +1280,58 @@ class Walk {
 
   walkArgs(scope: Scope, call: { "@call": string; args?: Json }): void {
     if (call["@call"] === "@index") {
-      if (scope.base === "") {
-        this.problems.push({
-          code: "outsideTemplate",
-          component: scope.component.id,
-          message: `${scope.component.id} calls @index outside a template.`,
-        });
-      }
-      const number: Shape = { kind: "dynamic", schema: { type: "number" } };
-      for (const value of Object.values(call.args ?? {})) this.walkValue(scope, value, number, false);
+      this.walkIndex(scope, call.args);
       return;
     }
-    const found = ownEntry(this.#catalog.functions, call["@call"]);
-    // A definition that isn't a schema defines nothing.
-    const definition = isObject(found) ? found : undefined;
-    if (definition === undefined) {
-      this.problems.push({
-        code: "unknownFunction",
-        component: scope.component.id,
-        message: `${scope.component.id} calls "${call["@call"]}", which the catalog doesn't define.`,
-      });
-    }
-    const argsSchema = isObject(definition?.properties) ? definition.properties.args : undefined;
-    const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
-    const annotations = this.argsOf(call["@call"], definition);
+    const definition = this.functionOf(scope, call["@call"]);
     const template = call["@call"] === "formatString" ? call.args?.value : undefined;
     if (typeof template === "string") this.interpolated(scope, template);
+    const argsSchema = isObject(definition?.properties) ? definition.properties.args : undefined;
+    // An args schema that isn't a schema declares nothing.
+    const args = isObject(argsSchema) ? argsSchema : {};
+    const annotations = this.argsOf(call["@call"], definition);
     for (const [name, value] of Object.entries(call.args ?? {})) {
       const annotation = ownEntry(annotations, name);
       if (annotation !== undefined && isDynamic(value)) {
-        const literals = { values: call.args, defaults: isObject(argsSchema) ? this.defaultsOf(argsSchema) : {} };
+        const literals = { values: call.args, defaults: this.defaultsOf(args) };
         this.annotated(scope, `${scope.component.id}.${call["@call"]}.${name}`, value, annotation, literals);
-        continue;
+      } else {
+        this.walkArg(scope, value, args, name);
       }
-      const prop = ownEntry(declared, name);
-      this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, false);
     }
+  }
+
+  /** An arg no annotation types, as the function declares it, or anything when it doesn't. */
+  walkArg(scope: Scope, value: unknown, args: JsonSchema, name: string): void {
+    const declared = isObject(args.properties) ? args.properties : {};
+    const prop = ownEntry(declared, name);
+    this.walkValue(scope, value, isObject(prop) ? this.shape(prop) : { kind: "dynamic", schema: {} }, false);
+  }
+
+  /** `@index` counts a template's items, so it needs one; its args are numbers. */
+  walkIndex(scope: Scope, args: Json | undefined): void {
+    if (scope.base === "") {
+      this.problems.push({
+        code: "outsideTemplate",
+        component: scope.component.id,
+        message: `${scope.component.id} calls @index outside a template.`,
+      });
+    }
+    const number: Shape = { kind: "dynamic", schema: { type: "number" } };
+    for (const value of Object.values(args ?? {})) this.walkValue(scope, value, number, false);
+  }
+
+  /** A function's definition in the catalog; one it doesn't define is reported. */
+  functionOf(scope: Scope, name: string): FunctionDefinition | undefined {
+    const found = ownEntry(this.#catalog.functions, name);
+    // A definition that isn't a schema defines nothing.
+    if (isObject(found)) return found;
+    this.problems.push({
+      code: "unknownFunction",
+      component: scope.component.id,
+      message: `${scope.component.id} calls "${name}", which the catalog doesn't define.`,
+    });
+    return undefined;
   }
 
   /** The paths and calls inside a formatString's `${...}` expressions, each read as anything shown as text. */

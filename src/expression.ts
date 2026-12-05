@@ -7,7 +7,7 @@ const MAX_LENGTH = 10_000;
 const MAX_PARTS = 1_000;
 const MAX_DEPTH = 100;
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const ID_CONTINUE = /\p{XID_Continue}/u;
 const SPACE = /\s/;
 
@@ -146,7 +146,7 @@ function pathOrName(s: Scanner): string {
       throw new ExpressionError("Invalid identifier starting with '@' in expression");
     }
     s.advance();
-    while (!s.atEnd() && /[A-Za-z0-9_]/.test(s.peek())) s.advance();
+    while (!s.atEnd() && /\w/.test(s.peek())) s.advance();
     return s.input.substring(start, s.pos);
   }
   while (!s.atEnd() && (isIdContinue(s.peek()) || "/.-".includes(s.peek()))) s.advance();

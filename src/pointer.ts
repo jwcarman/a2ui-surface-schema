@@ -19,7 +19,8 @@ export const baseOf = (keys: string[]): string =>
  * the item itself, as the renderer reads them.
  */
 export function pathKeys(path: string, scope: string): string[] {
-  const absolute = path.startsWith("/") ? path : `${scope}/${path === "." ? "" : path}`;
+  const relative = path === "." ? "" : path;
+  const absolute = path.startsWith("/") ? path : `${scope}/${relative}`;
   return absolute
     .split("/")
     .filter((key) => key.length > 0)

@@ -70,6 +70,24 @@ const COMMON = ["type", "select", "cases", "when", "default", "nullable"] as con
 const FIELD_KEYS = [...COMMON, "name", "optional"];
 const BIND_KEYS = [...COMMON, "mode", "constraints", "fields", "container"];
 
+/** Why a rule's `fields` aren't a list of field rules, or undefined when they are. */
+function fieldsRefusal(held: unknown): string | undefined {
+  if (!Array.isArray(held)) return "its fields aren't a list";
+  for (const [index, field] of held.entries()) {
+    const why = refusal(field, FIELD_KEYS);
+    if (why !== undefined) return `its fields[${index}]: ${why}`;
+  }
+  return undefined;
+}
+
+/** Why one key of a rule doesn't hold what it must, or undefined when it does. */
+function keyRefusal(key: string, held: unknown): string | undefined {
+  if (key === "fields") return fieldsRefusal(held);
+  // Every other key is one of RULES', as unknownKey found.
+  const [test, why] = RULES[key as keyof typeof RULES];
+  return test(held) ? undefined : why;
+}
+
 /** Why a bind or field rule isn't one, or undefined when it is. */
 function refusal(value: unknown, keys: readonly string[]): string | undefined {
   if (!isObject(value)) return "it isn't an object";
@@ -77,17 +95,8 @@ function refusal(value: unknown, keys: readonly string[]): string | undefined {
   if (unknown !== undefined) return unknown;
   if (keys === FIELD_KEYS && !("name" in value)) return RULES.name[1];
   for (const [key, held] of Object.entries(value)) {
-    if (key === "fields") {
-      if (!Array.isArray(held)) return "its fields aren't a list";
-      for (const [index, field] of held.entries()) {
-        const why = refusal(field, FIELD_KEYS);
-        if (why !== undefined) return `its fields[${index}]: ${why}`;
-      }
-    } else {
-      // Every other key is one of RULES', as unknownKey found.
-      const [test, why] = RULES[key as keyof typeof RULES];
-      if (!test(held)) return why;
-    }
+    const why = keyRefusal(key, held);
+    if (why !== undefined) return why;
   }
   return undefined;
 }

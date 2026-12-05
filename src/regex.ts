@@ -5,7 +5,7 @@
 /** The longest pattern the renderer takes, in code points; the largest bound a `{n,m}` quantifier may give. */
 export const MAX_PATTERN = 256;
 const MAX_BOUND = 65_535;
-const MAX_CODE_POINT = 0x10_ffff;
+const MAX_CODE_POINT = 0x10ffff;
 
 /** An inclusive range of code points. */
 export interface Range {
@@ -74,27 +74,20 @@ const CONTROLS = new Map([
   [0x76, 0x0b],
 ]);
 /** The characters an escape may make literal: `^$\.*+?()[]{}|/`. */
-const SYNTAX = new Set(Array.from("^$\\.*+?()[]{}|/", (char) => char.charCodeAt(0)));
+const SYNTAX = new Set(Array.from(String.raw`^$\.*+?()[]{}|/`, (char) => char.codePointAt(0)));
+
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 
 /** Reads a pattern's code points; a lone surrogate is refused. */
 class Scanner {
-  readonly cps: number[] = [];
+  readonly cps: number[];
   pos = 0;
 
   constructor(pattern: string) {
-    for (let i = 0; i < pattern.length; i += 1) {
-      const unit = pattern.charCodeAt(i);
-      const low = pattern.charCodeAt(i + 1);
-      if (unit >= 0xd800 && unit <= 0xdbff) {
-        if (!(low >= 0xdc00 && low <= 0xdfff)) throw new Refused("Lone high surrogate in pattern");
-        this.cps.push(0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00));
-        i += 1;
-      } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-        throw new Refused("Lone low surrogate in pattern");
-      } else {
-        this.cps.push(unit);
-      }
-    }
+    // Read by code point, a surrogate is one only when it has no partner.
+    const lone = LONE_SURROGATE.exec(pattern)?.[0];
+    if (lone !== undefined) throw new Refused(`Lone ${lone <= "\uDBFF" ? "high" : "low"} surrogate in pattern`);
+    this.cps = Array.from(pattern, (char) => char.codePointAt(0) ?? 0);
   }
 
   end(): boolean {
@@ -162,18 +155,24 @@ function unicodeEscape(s: Scanner): number {
 type Escape = { kind: "single"; cp: number } | { kind: "ranges"; ranges: Range[] } | { kind: "anchor" };
 
 /** What follows a `\`, in a class or out of one. */
-function escape(s: Scanner, inClass: boolean): Escape {
-  if (s.end()) throw new Refused("Trailing backslash in pattern");
-  const cp = s.next();
+/** `\b` and `\B`: an anchor, or in a class a backspace (`\b`) or refused (`\B`). */
+function boundaryEscape(cp: number, inClass: boolean): Escape | undefined {
   if (cp === 0x62) return inClass ? { kind: "single", cp: 0x08 } : { kind: "anchor" };
-  if (cp === 0x42) {
-    if (inClass) throw new Refused("\\B is not supported inside a character class");
-    return { kind: "anchor" };
-  }
+  if (cp !== 0x42) return undefined;
+  if (inClass) throw new Refused(String.raw`\B is not supported inside a character class`);
+  return { kind: "anchor" };
+}
+
+/** A class (`\d`) or a control character (`\n`) by its letter. */
+function namedEscape(cp: number): Escape | undefined {
   const ranges = CLASSES.get(cp);
   if (ranges !== undefined) return { kind: "ranges", ranges };
   const control = CONTROLS.get(cp);
-  if (control !== undefined) return { kind: "single", cp: control };
+  return control === undefined ? undefined : { kind: "single", cp: control };
+}
+
+/** A character by number: `\0`, `\xHH` or `\uHHHH`; a backreference or octal escape is refused. */
+function numericEscape(s: Scanner, cp: number): Escape | undefined {
   if (cp === 0x30) {
     if (isDigit(s.peek())) throw new Refused("Octal escape is not supported");
     return { kind: "single", cp: 0 };
@@ -181,6 +180,14 @@ function escape(s: Scanner, inClass: boolean): Escape {
   if (cp >= 0x31 && cp <= 0x39) throw new Refused("Backreference or octal escape is not supported");
   if (cp === 0x78) return { kind: "single", cp: fixedHex(s, 2) };
   if (cp === 0x75) return { kind: "single", cp: unicodeEscape(s) };
+  return undefined;
+}
+
+function escape(s: Scanner, inClass: boolean): Escape {
+  if (s.end()) throw new Refused("Trailing backslash in pattern");
+  const cp = s.next();
+  const known = boundaryEscape(cp, inClass) ?? namedEscape(cp) ?? numericEscape(s, cp);
+  if (known !== undefined) return known;
   if (SYNTAX.has(cp) || (inClass && cp === 0x2d)) return { kind: "single", cp };
   throw new Refused("Unsupported escape sequence");
 }
@@ -245,18 +252,18 @@ function braced(s: Scanner): { min: number; max: number | null } {
   return { min, max };
 }
 
+/** `*`, `+` and `?`, as the bounds they stand for. */
+const SHORTHANDS = new Map<number, { min: number; max: number | null }>([
+  [0x2a, { min: 0, max: null }],
+  [0x2b, { min: 1, max: null }],
+  [0x3f, { min: 0, max: 1 }],
+]);
+
 const startsQuantifier = (cp: number | undefined): boolean => cp === 0x2a || cp === 0x2b || cp === 0x3f || cp === 0x7b;
 
 function quantifier(s: Scanner, child: RegexNode): RegexNode {
   const q = s.next();
-  const bounds =
-    q === 0x2a
-      ? { min: 0, max: null }
-      : q === 0x2b
-        ? { min: 1, max: null }
-        : q === 0x3f
-          ? { min: 0, max: 1 }
-          : braced(s);
+  const bounds = SHORTHANDS.get(q) ?? braced(s);
   // Lazy or greedy, it backtracks the same.
   s.eat(0x3f);
   if (startsQuantifier(s.peek())) throw new Refused("Possessive or chained quantifiers are not supported");
@@ -390,17 +397,21 @@ function overlappingAlternation(node: RegexNode): boolean {
 }
 
 /** `a*a*`: two unbounded repeats, nothing required between them, that can consume the same code point. */
+/** Whether a star among `later` can match what `taken` does, before something that must match comes between. */
+function starOverlaps(taken: Range[], later: RegexNode[]): boolean {
+  for (const item of later) {
+    const y = unwrap(item);
+    if (isStar(y) && overlap(taken, chars(y.child))) return true;
+    if (!nullable(item)) return false;
+  }
+  return false;
+}
+
 function adjacentOverlap(node: RegexNode): boolean {
   if (node.kind === "concat") {
     for (const [i, item] of node.items.entries()) {
       const x = unwrap(item);
-      if (!isStar(x)) continue;
-      const taken = chars(x.child);
-      for (const later of node.items.slice(i + 1)) {
-        const y = unwrap(later);
-        if (isStar(y) && overlap(taken, chars(y.child))) return true;
-        if (!nullable(later)) break;
-      }
+      if (isStar(x) && starOverlaps(chars(x.child), node.items.slice(i + 1))) return true;
     }
   }
   return children(node).some(adjacentOverlap);

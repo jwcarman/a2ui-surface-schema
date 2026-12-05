@@ -177,9 +177,16 @@ function mergeChecks(a: Map<string, JsonSchema>, b: Map<string, JsonSchema>): Ma
   return a;
 }
 
+/** Two leaves' schemas as one: a leaf that pins nothing down gives way to the other. */
+function mergedSchema(a: Leaf, b: Leaf): JsonSchema | undefined {
+  if (isAny(a)) return b.schema;
+  if (isAny(b)) return a.schema;
+  return refine(a.schema, b.schema);
+}
+
 /** Two leaves as one, when some value has both types (or one pins nothing down); constraints from both hold. */
 function mergeLeaves(a: Leaf, b: Leaf, use: Use): Leaf | undefined {
-  const schema = isAny(a) ? b.schema : isAny(b) ? a.schema : refine(a.schema, b.schema);
+  const schema = mergedSchema(a, b);
   if (schema === undefined) return undefined;
   return {
     ...use,
@@ -205,22 +212,32 @@ function mergeStructure(at: string, a: Node, b: Node, use: Use, problems: Proble
   if (isAny(b) || isGuess(b)) return { ...a, ...use };
   if (isAny(a) || isGuess(a)) return { ...b, ...use };
   if (a.kind === "object" && b.kind === "object") return mergeObjects(at, a, b, use, problems);
-  if (a.kind === "array" && b.kind === "array" && a.keyed === b.keyed) {
+  if (a.kind === "array" && b.kind === "array") return mergeArrays(at, a, b, use, problems);
+  if (a.kind === "array") return withArray(at, a, b, use, problems, true);
+  if (b.kind === "array") return withArray(at, b, a, use, problems, false);
+  return undefined;
+}
+
+/** An array meeting a leaf or an object; `arrayFirst` when the array is the earlier use. */
+function withArray(at: string, array: ArrayNode, other: Node, use: Use, problems: Problem[], arrayFirst: boolean) {
+  // A list a leaf types (a picker's choices) read item by item, by an index or a template over it.
+  if (other.kind === "leaf") return listItems(at, other, array, use, problems, !arrayFirst);
+  // Only an object is left: a map meets paths to its entries, and a list none.
+  return array.keyed ? mapWithEntries(at, array, other as ObjectNode, use, problems, arrayFirst) : undefined;
+}
+
+/** Two arrays: lists, maps, or a map and an index into it (one of its keys). */
+function mergeArrays(at: string, a: ArrayNode, b: ArrayNode, use: Use, problems: Problem[]): Node | undefined {
+  if (a.keyed === b.keyed) {
     const merged: ArrayNode = { ...a, ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
     // It's known to be an array, not a map, unless both uses only index it.
     if (!b.indexed) delete merged.indexed;
     return merged;
   }
   // An index into a map is one of its keys.
-  if (a.kind === "array" && b.kind === "array" && (a.indexed || b.indexed)) {
+  if (a.indexed || b.indexed) {
     return { ...(a.keyed ? a : b), ...use, items: merge(`${at}/*`, a.items, b.items, problems) };
   }
-  // A list a leaf types (a picker's choices) read item by item, by an index or a template over it.
-  if (a.kind === "leaf" && b.kind === "array") return listItems(at, a, b, use, problems, true);
-  if (b.kind === "leaf" && a.kind === "array") return listItems(at, b, a, use, problems, false);
-  // Only an array is ever keyed, so `keyed` alone says a node is a map.
-  if ((a as ArrayNode).keyed && b.kind === "object") return mapWithEntries(at, a as ArrayNode, b, use, problems, true);
-  if ((b as ArrayNode).keyed && a.kind === "object") return mapWithEntries(at, b as ArrayNode, a, use, problems, false);
   return undefined;
 }
 
@@ -328,7 +345,9 @@ const isList = (value: unknown): value is unknown[] => Array.isArray(value);
 /** The leaf's schema with its constraints and the checks given, each held (a bound the tighter), and null where every
  * use allows it. */
 function leafSchema(node: Leaf, checks: JsonSchema[]): JsonSchema {
-  const schema = [node.constraints, ...checks].reduce(mergeConstraints, { ...node.schema });
+  const schema = [node.constraints, ...checks].reduce<JsonSchema>((merged, part) => mergeConstraints(merged, part), {
+    ...node.schema,
+  });
   if (!node.nullable || Object.keys(schema).length === 0) return schema;
   const types: unknown = typeof schema.type === "string" ? [schema.type] : schema.type;
   // An enum or const would still turn null away, so only a bare type list takes it.
