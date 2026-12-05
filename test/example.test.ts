@@ -42,7 +42,10 @@ describe("the end-to-end example", () => {
     });
 
     it("refuses one missing what the surface shows", () => {
-      expect(beforeSend(prepared(), {}, { value: { contact: { id: "c-1" } } })).toEqual({ ok: false, issues: [missing] });
+      expect(beforeSend(prepared(), {}, { value: { contact: { id: "c-1" } } })).toEqual({
+        ok: false,
+        issues: [missing],
+      });
     });
 
     it("applies an update at a path, building the way", () => {
@@ -121,7 +124,10 @@ describe("the end-to-end example", () => {
       },
     });
     const form = { name: "Ada", email: "ada@example.com", topics: ["news"], callback: "2026-12-06T09:30:00" };
-    const dataModel = (contact: object = form): DataModelMessage => ({ version: "1.0", surfaces: { contact: { contact } } });
+    const dataModel = (contact: object = form): DataModelMessage => ({
+      version: "1.0",
+      surfaces: { contact: { contact } },
+    });
     const refused = (message: string, at = "/") => ({ ok: false, issues: [{ at, message }] });
 
     it("takes an action the surface sends", () => {

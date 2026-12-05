@@ -20,7 +20,8 @@ const READERS = {
   Sidecar: (value: unknown, report: (place: string, why: string) => void) => checkedSidecar(value, report),
   ComponentExtension: (value: unknown, report: (place: string, why: string) => void) =>
     checkedComponent(value, "X", report),
-  FunctionExtension: (value: unknown, report: (place: string, why: string) => void) => checkedFunction(value, "f", report),
+  FunctionExtension: (value: unknown, report: (place: string, why: string) => void) =>
+    checkedFunction(value, "f", report),
   CatalogExtension: (value: unknown, report: (place: string, why: string) => void) => checkedCatalog(value, report),
 };
 
@@ -72,16 +73,16 @@ describe("an annotation", () => {
         functions: { f: { args: {} }, g: {} },
       },
       reports: [
-        'the sidecar\'s version: it isn\'t "1"',
+        "the sidecar's version: it isn't \"1\"",
         'the sidecar: "extra" isn\'t a key the extension has',
         "the sidecar's types.bad: it isn't an object",
         "the sidecar's components.A: it isn't an object",
-        'the sidecar\'s components.B.binds.typo: "tpye" isn\'t a key the extension has',
+        "the sidecar's components.B.binds.typo: \"tpye\" isn't a key the extension has",
         "the sidecar's components.B.binds.mode: its mode isn't read, write or readWrite",
         "the sidecar's components.B.templates.r: it isn't a prop's name",
         "the sidecar's components.C.binds: it isn't an object",
         "the sidecar's functions.f.args.v: its type isn't a type",
-        'the sidecar\'s functions.g: "arg" isn\'t a key the extension has',
+        "the sidecar's functions.g: \"arg\" isn't a key the extension has",
       ],
     });
   });
@@ -100,10 +101,14 @@ describe("an annotation", () => {
       "X's annotation binds.v: its when isn't a list of rules, each a match and a type",
     ]);
     expect(check(READERS.FunctionExtension, 5).reports).toEqual(["f's annotation: it isn't an object"]);
-    expect(check(READERS.CatalogExtension, { types: [] }).reports).toEqual(["the catalog's annotation types: it isn't an object"]);
+    expect(check(READERS.CatalogExtension, { types: [] }).reports).toEqual([
+      "the catalog's annotation types: it isn't an object",
+    ]);
     expect(check(READERS.ComponentExtension, 5).reports).toEqual(["X's annotation: it isn't an object"]);
     expect(check(READERS.CatalogExtension, 5).reports).toEqual(["the catalog's annotation: it isn't an object"]);
-    expect(check(READERS.FunctionExtension, { args: { v: 5 } }).reports).toEqual(["f's annotation args.v: it isn't an object"]);
+    expect(check(READERS.FunctionExtension, { args: { v: 5 } }).reports).toEqual([
+      "f's annotation args.v: it isn't an object",
+    ]);
   });
 
   // One flaw at a time, in an otherwise valid bind, so that no flaw hides another.
@@ -157,7 +162,12 @@ describe("an annotation", () => {
     { type: { array: { array: "text" } } },
     { select: ["/a", "/b"] },
     { cases: { a: "text", b: { array: "number" } } },
-    { when: [{ match: { a: "s", b: 1, c: true, d: null }, type: "text" }, { match: {}, type: "number" }] },
+    {
+      when: [
+        { match: { a: "s", b: 1, c: true, d: null }, type: "text" },
+        { match: {}, type: "number" },
+      ],
+    },
     { nullable: false },
     { constraints: {} },
     { fields: [{ name: "/a", optional: true, nullable: true, type: "text" }, { name: "/b" }] },
@@ -177,11 +187,26 @@ describe("an annotation", () => {
     const maybe = (make: () => unknown) => (random(5) === 0 ? odd() : make());
     const typeRef = (): unknown =>
       maybe(() => pick<() => unknown>([() => "text", () => ({ array: typeRef() }), () => ({ type: "string" })])());
-    const keyed = (make: () => unknown) => maybe(() => Object.fromEntries([["a", make()], ["b", make()]].slice(random(3))));
+    const keyed = (make: () => unknown) =>
+      maybe(() =>
+        Object.fromEntries(
+          [
+            ["a", make()],
+            ["b", make()],
+          ].slice(random(3)),
+        ),
+      );
     const listOf = (make: () => unknown) => maybe(() => [make(), make()].slice(random(3)));
     const some = (make: Record<string, () => unknown>) =>
-      maybe(() => Object.fromEntries(Object.entries(make).filter(() => random(3) === 0).map(([key, value]) => [key, value()])));
-    const when = () => listOf(() => some({ match: () => keyed(() => pick<unknown>(["s", 1, true, null, {}])), type: typeRef }));
+      maybe(() =>
+        Object.fromEntries(
+          Object.entries(make)
+            .filter(() => random(3) === 0)
+            .map(([key, value]) => [key, value()]),
+        ),
+      );
+    const when = () =>
+      listOf(() => some({ match: () => keyed(() => pick<unknown>(["s", 1, true, null, {}])), type: typeRef }));
     const common = {
       type: typeRef,
       select: () => maybe(() => pick<unknown>(["/a", ["/a"], []])),
@@ -212,7 +237,12 @@ describe("an annotation", () => {
         components: () => keyed(component),
         functions: () => keyed(fn),
       });
-    const makers = { Sidecar: sidecar, ComponentExtension: component, FunctionExtension: fn, CatalogExtension: catalog };
+    const makers = {
+      Sidecar: sidecar,
+      ComponentExtension: component,
+      FunctionExtension: fn,
+      CatalogExtension: catalog,
+    };
     const seen = { valid: 0, invalid: 0 };
     for (let run = 0; run < 20_000; run += 1) {
       for (const [def, make] of Object.entries(makers)) {

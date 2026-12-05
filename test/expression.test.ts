@@ -55,9 +55,25 @@ const cases = [
   "${  }",
   "${true} ${false} ${null} ${trueish}",
   // One number to a template: a template stops at its first refusal, which would hide the rest.
-  ...["1", "12", "-2.5", "+.5", ".25", "+12", "1.25", "12.5", "1e3", "1e10", "1E-2", "1e+2", "-0", "1e", "1e+", "1.2.3", "1e999"].map(
-    (number) => `\${${number}}`,
-  ),
+  ...[
+    "1",
+    "12",
+    "-2.5",
+    "+.5",
+    ".25",
+    "+12",
+    "1.25",
+    "12.5",
+    "1e3",
+    "1e10",
+    "1E-2",
+    "1e+2",
+    "-0",
+    "1e",
+    "1e+",
+    "1.2.3",
+    "1e999",
+  ].map((number) => `\${${number}}`),
   "${.}",
   "${f(a: 1e)}",
   "${f(a: 1e,b: 2)}",
@@ -115,7 +131,13 @@ describe("a formatString template", () => {
   });
 
   it("refuses one longer than 10,000 characters, or of more than 1,000 parts, as the renderer does", () => {
-    for (const input of ["a".repeat(10_000), "a".repeat(10_001), "${/a}b".repeat(500), "${/a}b".repeat(500) + "${/a}", "${/a}b".repeat(501)]) {
+    for (const input of [
+      "a".repeat(10_000),
+      "a".repeat(10_001),
+      "${/a}b".repeat(500),
+      "${/a}b".repeat(500) + "${/a}",
+      "${/a}b".repeat(501),
+    ]) {
       expect(ours(input)).toEqual(theirs(input));
     }
   });
@@ -130,7 +152,28 @@ describe("a formatString template", () => {
   });
 
   it("reads any template made of the grammar's pieces as the renderer does", () => {
-    const pieces = ["${", "}", "\\", "$", "{", "(", ")", ":", ",", "'", '"', " ", "/a", "x", "1", "-", ".", "e", "@", "f"];
+    const pieces = [
+      "${",
+      "}",
+      "\\",
+      "$",
+      "{",
+      "(",
+      ")",
+      ":",
+      ",",
+      "'",
+      '"',
+      " ",
+      "/a",
+      "x",
+      "1",
+      "-",
+      ".",
+      "e",
+      "@",
+      "f",
+    ];
     const { random, pick } = seeded(42);
     for (let run = 0; run < 5000; run += 1) {
       let input = "";

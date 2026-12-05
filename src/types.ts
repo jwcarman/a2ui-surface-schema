@@ -112,7 +112,10 @@ export interface Sidecar extends CatalogExtension {
 /** An A2UI v1.0 catalog document (the parts this library reads). */
 export interface CatalogDocument {
   catalogId: string;
-  components: Record<string, JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }>;
+  components: Record<
+    string,
+    JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: ComponentExtension } } }
+  >;
   functions?: Record<
     string,
     JsonSchema & { metadata?: { extensions?: { com_jwcarman_valueSchema?: FunctionExtension } } }

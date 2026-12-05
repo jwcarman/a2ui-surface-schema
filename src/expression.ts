@@ -63,9 +63,7 @@ const escaped = (s: Scanner): boolean => s.peek() === "\\" && s.peek(1) === "$" 
 /** A template's parts: one of literal text when it has no `${`, none when it's empty. Throws an ExpressionError when the renderer would. */
 export function parseTemplate(input: string, depth = 0): Part[] {
   if (input.length > MAX_LENGTH) {
-    throw new ExpressionError(
-      `Expression template length (${input.length}) exceeds maximum limit (${MAX_LENGTH})`,
-    );
+    throw new ExpressionError(`Expression template length (${input.length}) exceeds maximum limit (${MAX_LENGTH})`);
   }
   const parts: Part[] = [];
   const s = new Scanner(input);

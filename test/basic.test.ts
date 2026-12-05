@@ -8,7 +8,11 @@ import basic from "../node_modules/@a2ui/web_core/src/v1_0/schemas/catalogs/basi
 const catalog = basic as unknown as CatalogDocument;
 
 const surface: SurfaceComponent[] = [
-  { id: "root", component: "Column", children: ["title", "name", "email", "subscribe", "topics", "rating", "people", "save"] },
+  {
+    id: "root",
+    component: "Column",
+    children: ["title", "name", "email", "subscribe", "topics", "rating", "people", "save"],
+  },
   { id: "title", component: "Text", text: { "@path": "/page/title" } },
   {
     id: "name",
@@ -43,7 +47,12 @@ const surface: SurfaceComponent[] = [
     id: "save",
     component: "Button",
     child: "saveLabel",
-    action: { event: { name: "save", context: { name: { "@path": "/contact/name" }, version: { "@path": "/contact/version" } } } },
+    action: {
+      event: {
+        name: "save",
+        context: { name: { "@path": "/contact/name" }, version: { "@path": "/contact/version" } },
+      },
+    },
   },
 ];
 
@@ -161,32 +170,36 @@ describe("events", () => {
     const length = (path: string, bounds: object) => ({
       condition: { "@call": "length", args: { value: { "@path": path }, ...bounds } },
     });
-    const { events, problems } = surfaceSchema(catalog, [
-      { id: "root", component: "Column", children: ["name", "email", "tag", "other", "save"] },
-      { id: "name", component: "TextField", label: "Name", value: { "@path": "/contact/name" } },
-      { id: "email", component: "TextField", label: "Email", value: { "@path": "/contact/email" } },
-      { id: "tag", component: "TextField", label: "Tag", value: { "@path": "/tags/0" } },
-      { id: "other", component: "TextField", label: "Other", value: { "@path": "/other/x" } },
-      { id: "saveLabel", component: "Text", text: "Save" },
-      {
-        id: "save",
-        component: "Button",
-        child: "saveLabel",
-        // Two checks of one path both hold, each bound the tighter.
-        "@checks": [
-          required("/contact/name"),
-          length("/contact/name", { min: 2 }),
-          length("/contact/name", { min: 3, max: 9 }),
-          required("/tags/0"),
-        ],
-        action: {
-          event: {
-            name: "save",
-            context: { contact: { "@path": "/contact" }, tags: { "@path": "/tags" }, other: { "@path": "/other" } },
+    const { events, problems } = surfaceSchema(
+      catalog,
+      [
+        { id: "root", component: "Column", children: ["name", "email", "tag", "other", "save"] },
+        { id: "name", component: "TextField", label: "Name", value: { "@path": "/contact/name" } },
+        { id: "email", component: "TextField", label: "Email", value: { "@path": "/contact/email" } },
+        { id: "tag", component: "TextField", label: "Tag", value: { "@path": "/tags/0" } },
+        { id: "other", component: "TextField", label: "Other", value: { "@path": "/other/x" } },
+        { id: "saveLabel", component: "Text", text: "Save" },
+        {
+          id: "save",
+          component: "Button",
+          child: "saveLabel",
+          // Two checks of one path both hold, each bound the tighter.
+          "@checks": [
+            required("/contact/name"),
+            length("/contact/name", { min: 2 }),
+            length("/contact/name", { min: 3, max: 9 }),
+            required("/tags/0"),
+          ],
+          action: {
+            event: {
+              name: "save",
+              context: { contact: { "@path": "/contact" }, tags: { "@path": "/tags" }, other: { "@path": "/other" } },
+            },
           },
         },
-      },
-    ], { problems: "collect" });
+      ],
+      { problems: "collect" },
+    );
     const filled = { not: { enum: [null, "", []] } };
     expect(problems).toEqual([]);
     expect(events.save).toEqual({
@@ -209,30 +222,39 @@ describe("events", () => {
   });
 
   it("read a template's item, keep literals exact, type a call by its return, and report two contexts but accept either", () => {
-    const { events, problems } = surfaceSchema(catalog, [
-      { id: "root", component: "Column", children: ["people", "help"] },
-      { id: "people", component: "List", children: { componentId: "row", path: "/people" } },
-      { id: "row", component: "Row", children: ["who", "open"] },
-      { id: "who", component: "Text", text: { "@path": "name" } },
-      { id: "openLabel", component: "Text", text: "Open" },
-      {
-        id: "open",
-        component: "Button",
-        child: "openLabel",
-        action: {
-          event: {
-            name: "open",
-            context: {
-              id: { "@path": "id" },
-              kind: "person",
-              title: { "@call": "formatString", args: { value: { "@path": "name" } } },
+    const { events, problems } = surfaceSchema(
+      catalog,
+      [
+        { id: "root", component: "Column", children: ["people", "help"] },
+        { id: "people", component: "List", children: { componentId: "row", path: "/people" } },
+        { id: "row", component: "Row", children: ["who", "open"] },
+        { id: "who", component: "Text", text: { "@path": "name" } },
+        { id: "openLabel", component: "Text", text: "Open" },
+        {
+          id: "open",
+          component: "Button",
+          child: "openLabel",
+          action: {
+            event: {
+              name: "open",
+              context: {
+                id: { "@path": "id" },
+                kind: "person",
+                title: { "@call": "formatString", args: { value: { "@path": "name" } } },
+              },
             },
           },
         },
-      },
-      { id: "helpLabel", component: "Text", text: "Help" },
-      { id: "help", component: "Button", child: "helpLabel", action: { event: { name: "open", context: { kind: "help" } } } },
-    ], { problems: "collect" });
+        { id: "helpLabel", component: "Text", text: "Help" },
+        {
+          id: "help",
+          component: "Button",
+          child: "helpLabel",
+          action: { event: { name: "open", context: { kind: "help" } } },
+        },
+      ],
+      { problems: "collect" },
+    );
     expect(problems).toEqual([
       {
         code: "eventContextsDiffer",
@@ -270,7 +292,12 @@ describe("events", () => {
 
   it("are absent for an action that calls a function instead", () => {
     const { events } = surfaceSchema(catalog, [
-      { id: "root", component: "Button", child: "label", action: { functionCall: { "@call": "openUrl", args: { url: "https://a2ui.org" } } } },
+      {
+        id: "root",
+        component: "Button",
+        child: "label",
+        action: { functionCall: { "@call": "openUrl", args: { url: "https://a2ui.org" } } },
+      },
       { id: "label", component: "Text", text: "Docs" },
     ]);
     expect(events).toEqual({});
@@ -299,10 +326,9 @@ describe("a formatString template", () => {
   });
 
   it("reads the paths inside it, and those its calls read, as the renderer does", () => {
-    const { populate, unresolved, problems } = surfaceSchema(
-      catalog,
-      [text("## ${/origin} to ${formatNumber(value: ${/count}, decimals: 0)} \\${/not}")],
-    );
+    const { populate, unresolved, problems } = surfaceSchema(catalog, [
+      text("## ${/origin} to ${formatNumber(value: ${/count}, decimals: 0)} \\${/not}"),
+    ]);
     expect(problems).toEqual([]);
     expect(populate.properties).toEqual({ origin: {}, count: { type: "number" } });
     expect(populate.required).toEqual(["origin", "count"]);
@@ -442,15 +468,23 @@ describe("unexpected input", () => {
 
 describe("an object holding a shown and an edited value", () => {
   it("must be supplied, for the value it shows", () => {
-    const { populate, problems } = surfaceSchema(catalog, [
-      { id: "root", component: "Column", children: ["shown", "edited"] },
-      { id: "shown", component: "Text", text: { "@path": "/form/title" } },
-      { id: "edited", component: "TextField", label: "Note", value: { "@path": "/form/note" } },
-    ], { problems: "collect" });
+    const { populate, problems } = surfaceSchema(
+      catalog,
+      [
+        { id: "root", component: "Column", children: ["shown", "edited"] },
+        { id: "shown", component: "Text", text: { "@path": "/form/title" } },
+        { id: "edited", component: "TextField", label: "Note", value: { "@path": "/form/note" } },
+      ],
+      { problems: "collect" },
+    );
     expect(problems).toEqual([]);
     expect(populate.required).toEqual(["form"]);
     expect(populate.properties).toEqual({
-      form: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] },
+      form: {
+        type: "object",
+        properties: { title: { type: "string" }, note: { type: "string" } },
+        required: ["title"],
+      },
     });
   });
 });
@@ -469,7 +503,12 @@ describe("a check condition, case by case", () => {
     );
   const cases: [string, unknown, JsonSchemaLike, string[]][] = [
     // A bound argument isn't known until the user acts: under not, it says nothing.
-    ["not of a regex with a bound pattern", call("not", { value: call("regex", { value: v, pattern: { "@path": "/p" } }) }), {}, [literal]],
+    [
+      "not of a regex with a bound pattern",
+      call("not", { value: call("regex", { value: v, pattern: { "@path": "/p" } }) }),
+      {},
+      [literal],
+    ],
     [
       "not of a length with a bound bound",
       call("not", { value: call("length", { value: v, min: { "@path": "/m" }, max: 5 }) }),
@@ -477,7 +516,12 @@ describe("a check condition, case by case", () => {
       [literal],
     ],
     // A literal argument is known: under not, it holds negated.
-    ["not of a regex", call("not", { value: call("regex", { value: v, pattern: "^a" }) }), { not: { pattern: "^a", maxLength: 4096 } }, []],
+    [
+      "not of a regex",
+      call("not", { value: call("regex", { value: v, pattern: "^a" }) }),
+      { not: { pattern: "^a", maxLength: 4096 } },
+      [],
+    ],
     [
       "not of an email",
       call("not", { value: call("email", { value: v }) }),
@@ -493,13 +537,28 @@ describe("a check condition, case by case", () => {
     ],
     // false never holds, and an or of nothing that holds doesn't either.
     ["an and with false", call("and", { values: [required(v), false] }), { not: {} }, []],
-    ["an and with an or of falses", call("and", { values: [required(v), call("or", { values: [false, false] })] }), { not: {} }, []],
+    [
+      "an and with an or of falses",
+      call("and", { values: [required(v), call("or", { values: [false, false] })] }),
+      { not: {} },
+      [],
+    ],
     // Only and and or read values; any other call says nothing of the path.
     ["values on a call that isn't and or or", call("formatString", { values: [required(v)] }), {}, []],
     ["values on a check", call("required", { value: v, values: [false] }), filled, []],
-    ["an and with a call that isn't a check", call("and", { values: [required(v), call("formatString", { value: v })] }), filled, []],
+    [
+      "an and with a call that isn't a check",
+      call("and", { values: [required(v), call("formatString", { value: v })] }),
+      filled,
+      [],
+    ],
     // A path the surface reads already is reported once, by that reading.
-    ["a check of a relative path", required({ "@path": "rel" }), {}, ['root reads "rel", a relative path outside a template; write it as "/rel".']],
+    [
+      "a check of a relative path",
+      required({ "@path": "rel" }),
+      {},
+      ['root reads "rel", a relative path outside a template; write it as "/rel".'],
+    ],
     [
       "an and with a check of a relative path",
       call("and", { values: [required(v), required({ "@path": "rel" })] }),
@@ -513,8 +572,18 @@ describe("a check condition, case by case", () => {
       { allOf: [{ type: "string" }, { type: "number" }], minimum: 0, minLength: 1 },
       ['/v is used as {"type":"string"} (root) and as {"type":"number"} (root); keeping the first.'],
     ],
-    ["a length of a fraction", call("length", { value: v, min: 1.5 }), {}, ["root's length check has min and max that aren't whole numbers of 0 or more."]],
-    ["a length below 0", call("length", { value: v, min: -1 }), {}, ["root's length check has min and max that aren't whole numbers of 0 or more."]],
+    [
+      "a length of a fraction",
+      call("length", { value: v, min: 1.5 }),
+      {},
+      ["root's length check has min and max that aren't whole numbers of 0 or more."],
+    ],
+    [
+      "a length below 0",
+      call("length", { value: v, min: -1 }),
+      {},
+      ["root's length check has min and max that aren't whole numbers of 0 or more."],
+    ],
   ];
   type JsonSchemaLike = Record<string, unknown>;
 
@@ -528,9 +597,9 @@ describe("a check condition, case by case", () => {
     const result = derive("Slider", call("numeric", { value: v, min: 1.5, max: -2 }));
     expect(result.problems).toEqual([]);
     expect(result.submit.properties).toEqual({ v: { type: "number", minimum: 1.5, maximum: -2 } });
-    expect(derive("Slider", call("numeric", { value: v, min: "x" })).problems.map((problem) => problem.message)).toEqual([
-      "root's numeric check has min and max that aren't numbers.",
-    ]);
+    expect(
+      derive("Slider", call("numeric", { value: v, min: "x" })).problems.map((problem) => problem.message),
+    ).toEqual(["root's numeric check has min and max that aren't numbers."]);
   });
 });
 

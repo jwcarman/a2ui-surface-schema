@@ -70,7 +70,12 @@ const text = (id: string, path: string): SurfaceComponent => ({ id, component: "
 
 describe("visiting", () => {
   it("starts at root, then takes the rest in order", () => {
-    const result = run([text("b", "/b"), { id: "root", component: "Column", children: ["a", "b"] }, text("a", "/a"), text("c", "/c")]);
+    const result = run([
+      text("b", "/b"),
+      { id: "root", component: "Column", children: ["a", "b"] },
+      text("a", "/a"),
+      text("c", "/c"),
+    ]);
     expect(Object.keys(result.populate.properties as object)).toEqual(["a", "b", "c"]);
     const rootless = run([text("b", "/b"), text("a", "/a")]);
     expect(Object.keys(rootless.populate.properties as object)).toEqual(["b", "a"]);
@@ -89,7 +94,10 @@ describe("visiting", () => {
     ]);
     expect(result.populate.properties).toEqual({
       first: { type: "array", items: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
-      second: { type: "array", items: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+      second: {
+        type: "array",
+        items: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+      },
     });
     // Listed at the root too, it isn't read there again (where its relative path would be outside a template).
     expect(result.problems).toEqual([]);
@@ -111,7 +119,11 @@ describe("visiting", () => {
     });
     expect(Object.keys(result.populate.properties as object)).toEqual(["list", "head"]);
     expect(result.problems).toEqual([
-      { code: "missingChild", component: "framed", message: 'framed lists the child "missing", which the surface doesn\'t define.' },
+      {
+        code: "missingChild",
+        component: "framed",
+        message: 'framed lists the child "missing", which the surface doesn\'t define.',
+      },
     ]);
   });
 
@@ -121,7 +133,11 @@ describe("visiting", () => {
       { id: "t", component: "Text", text: "hi", colour: "red", toString: "x" },
     ]);
     expect(result.problems).toEqual([
-      { code: "unknownComponent", component: "root", message: 'root is a "Widget", which the catalog doesn\'t define.' },
+      {
+        code: "unknownComponent",
+        component: "root",
+        message: 'root is a "Widget", which the catalog doesn\'t define.',
+      },
       { code: "undeclaredProp", component: "t", message: 't has a "colour", which a Text doesn\'t declare.' },
       { code: "undeclaredProp", component: "t", message: 't has a "toString", which a Text doesn\'t declare.' },
     ]);
@@ -174,10 +190,26 @@ describe("common props", () => {
   });
 
   it("refuse a binding where the catalog wants a literal", () => {
-    const result = run([{ id: "t", component: "Text", text: "hi", "@catalogId": { "@path": "/id" }, "@accessibility": { live: { "@call": "asText" } } }]);
+    const result = run([
+      {
+        id: "t",
+        component: "Text",
+        text: "hi",
+        "@catalogId": { "@path": "/id" },
+        "@accessibility": { live: { "@call": "asText" } },
+      },
+    ]);
     expect(result.problems).toEqual([
-      { code: "unexpectedBinding", component: "t", message: "t binds a value the catalog says must be written literally." },
-      { code: "unexpectedBinding", component: "t", message: "t binds a value the catalog says must be written literally." },
+      {
+        code: "unexpectedBinding",
+        component: "t",
+        message: "t binds a value the catalog says must be written literally.",
+      },
+      {
+        code: "unexpectedBinding",
+        component: "t",
+        message: "t binds a value the catalog says must be written literally.",
+      },
     ]);
   });
 });
@@ -185,10 +217,36 @@ describe("common props", () => {
 describe("prop shapes", () => {
   it("take a schema with any shaping keyword literally, and one with none as anything", () => {
     const bound = { "@path": "/x" };
-    const literal = ["typed", "enumed", "constant", "objecty", "listy", "either", "any", "all", "local", "foreign", "dangling", "throughList", "inherited"];
-    const result = run([{ id: "l", component: "Literals", ...Object.fromEntries(literal.map((name) => [name, bound])) }]);
-    expect(result.problems.map((problem) => problem.message)).toEqual(literal.map(() => "l binds a value the catalog says must be written literally."));
-    const loose = run([{ id: "l", component: "Literals", loose: { "@path": "/loose" }, mixed: { "@path": "/mixed" }, aliased: { "@path": "/aliased" } }]);
+    const literal = [
+      "typed",
+      "enumed",
+      "constant",
+      "objecty",
+      "listy",
+      "either",
+      "any",
+      "all",
+      "local",
+      "foreign",
+      "dangling",
+      "throughList",
+      "inherited",
+    ];
+    const result = run([
+      { id: "l", component: "Literals", ...Object.fromEntries(literal.map((name) => [name, bound])) },
+    ]);
+    expect(result.problems.map((problem) => problem.message)).toEqual(
+      literal.map(() => "l binds a value the catalog says must be written literally."),
+    );
+    const loose = run([
+      {
+        id: "l",
+        component: "Literals",
+        loose: { "@path": "/loose" },
+        mixed: { "@path": "/mixed" },
+        aliased: { "@path": "/aliased" },
+      },
+    ]);
     expect(loose.problems).toEqual([]);
     expect(loose.populate.properties).toEqual({ loose: {}, mixed: { type: "number" }, aliased: { type: "string" } });
   });
@@ -209,8 +267,14 @@ describe("prop shapes", () => {
 
   it("follow Child and ComponentId to the components they name", () => {
     const keys = (components: SurfaceComponent[]) => Object.keys(run(components).populate.properties as object);
-    expect(keys([{ id: "f", component: "Frame", header: "b", child: "a" }, text("a", "/a"), text("b", "/b")])).toEqual(["b", "a"]);
-    expect(keys([{ id: "f", component: "Frame", child: "a", header: "b" }, text("b", "/b"), text("a", "/a")])).toEqual(["a", "b"]);
+    expect(keys([{ id: "f", component: "Frame", header: "b", child: "a" }, text("a", "/a"), text("b", "/b")])).toEqual([
+      "b",
+      "a",
+    ]);
+    expect(keys([{ id: "f", component: "Frame", child: "a", header: "b" }, text("b", "/b"), text("a", "/a")])).toEqual([
+      "a",
+      "b",
+    ]);
   });
 });
 
@@ -242,9 +306,19 @@ describe("checks", () => {
           { condition: { "@call": "length", args: { value: { "@path": "/v" }, max: "9" } } },
           { condition: { "@call": "asBoolean", args: {} } },
           { condition: { "@call": "asText", args: { value: { "@path": "/v" } } } },
-          { condition: { "@call": "or", args: { values: [{ "@call": "length", args: { value: { "@path": "/v" }, max: 1 } }] } } },
+          {
+            condition: {
+              "@call": "or",
+              args: { values: [{ "@call": "length", args: { value: { "@path": "/v" }, max: 1 } }] },
+            },
+          },
           { condition: { "@call": "and", args: { values: 5 } } },
-          { condition: { "@call": "and", args: { values: [true, null, { "@call": "length", args: { value: { "@path": "/v" }, min: 2 } }] } } },
+          {
+            condition: {
+              "@call": "and",
+              args: { values: [true, null, { "@call": "length", args: { value: { "@path": "/v" }, min: 2 } }] },
+            },
+          },
           { condition: { "@call": "and" } },
         ],
       },
@@ -260,7 +334,10 @@ describe("checks", () => {
       },
     ]);
     // An or of one check is that check; an and holds each of its parts.
-    expect(result.submit.properties).toEqual({ v: { type: "string", minLength: 2, maxLength: 1 }, w: { type: "string" } });
+    expect(result.submit.properties).toEqual({
+      v: { type: "string", minLength: 2, maxLength: 1 },
+      w: { type: "string" },
+    });
     // A check runs only on a value that's there.
     expect(result.submit.required).toEqual(["v"]);
   });
@@ -272,9 +349,24 @@ describe("checks", () => {
     const or = (...values: unknown[]) => ({ condition: { "@call": "or", args: { values } } });
     const result = run([
       { id: "i", component: "Input", value: v, "@checks": [or(empty(v), min(v, 2))] },
-      { id: "j", component: "Input", value: { "@path": "/w" }, "@checks": [or(empty({ "@path": "/other" }), min({ "@path": "/w" }, 3))] },
-      { id: "k", component: "Input", value: { "@path": "/x" }, "@checks": [or(min({ "@path": "/x" }, 4), empty({ "@path": "/x" }))] },
-      { id: "l", component: "Input", value: { "@path": "/y" }, "@checks": [or(empty({ "@path": "/y" }), min({ "@path": "/y" }, 5), true)] },
+      {
+        id: "j",
+        component: "Input",
+        value: { "@path": "/w" },
+        "@checks": [or(empty({ "@path": "/other" }), min({ "@path": "/w" }, 3))],
+      },
+      {
+        id: "k",
+        component: "Input",
+        value: { "@path": "/x" },
+        "@checks": [or(min({ "@path": "/x" }, 4), empty({ "@path": "/x" }))],
+      },
+      {
+        id: "l",
+        component: "Input",
+        value: { "@path": "/y" },
+        "@checks": [or(empty({ "@path": "/y" }), min({ "@path": "/y" }, 5), true)],
+      },
       {
         id: "m",
         component: "Input",
@@ -286,7 +378,10 @@ describe("checks", () => {
           or(true, min({ "@path": "/z" }, 9)),
           or(empty({ "@path": "/z" }), true),
           or(empty("literal"), min("literal", 10)),
-          or({ "@call": "and", args: { value: { "@call": "required", args: { value: { "@path": "/z" } } } } }, min({ "@path": "/z" }, 11)),
+          or(
+            { "@call": "and", args: { value: { "@call": "required", args: { value: { "@path": "/z" } } } } },
+            min({ "@path": "/z" }, 11),
+          ),
           or({ "@call": "not", args: { value: { "@call": "required" } } }, min({ "@path": "/z" }, 12)),
           or(empty({ "@path": "/z" }), { "@call": "email" }),
           { condition: { "@call": "or", args: { values: "nope" } } },
@@ -322,14 +417,21 @@ describe("checks", () => {
       },
     ]);
     expect(result.problems).toEqual([
-      { code: "unexpectedBinding", component: "i", message: "i binds a value the catalog says must be written literally." },
+      {
+        code: "unexpectedBinding",
+        component: "i",
+        message: "i binds a value the catalog says must be written literally.",
+      },
     ]);
     const result_ = {
       type: "object",
       properties: { valid: { type: "boolean" }, message: { type: "string" } },
       required: ["valid"],
     };
-    expect(result.populate.properties).toEqual({ v: { type: "string" }, ok: { anyOf: [{ type: "boolean" }, result_] } });
+    expect(result.populate.properties).toEqual({
+      v: { type: "string" },
+      ok: { anyOf: [{ type: "boolean" }, result_] },
+    });
   });
 });
 
@@ -390,7 +492,9 @@ describe("events", () => {
       button("h", null),
       button("i", { event: { name: "rel", context: { r: { "@path": "relative" }, e: { "@path": "/" } } } }),
     ]);
-    expect(result.events.go).toMatchObject({ anyOf: [{ properties: { x: { const: 1 } } }, { properties: { x: { const: 2 } } }] });
+    expect(result.events.go).toMatchObject({
+      anyOf: [{ properties: { x: { const: 1 } } }, { properties: { x: { const: 2 } } }],
+    });
     expect((result.events.go as { anyOf: unknown[] }).anyOf).toHaveLength(2);
     expect(result.events.ping).toEqual({
       $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -421,7 +525,9 @@ describe("events", () => {
   it("type @index as an item index, and its arguments as numbers, only inside a template", () => {
     const result = run([
       { id: "root", component: "Column", children: { path: "/rows", componentId: "row" } },
-      button("row", { event: { name: "pick", context: { at: { "@call": "@index", args: { offset: { "@path": "/offset" } } } } } }),
+      button("row", {
+        event: { name: "pick", context: { at: { "@call": "@index", args: { offset: { "@path": "/offset" } } } } },
+      }),
       button("loose", { event: { name: "loose", context: { at: { "@call": "@index" } } } }),
     ]);
     expect(result.events.pick).toMatchObject({ properties: { at: { type: "integer", minimum: 0 } } });
@@ -433,7 +539,11 @@ describe("events", () => {
   });
 
   it("walk an undeclared argument as anything", () => {
-    const result = run([button("b", { functionCall: { "@call": "asNumber", args: { extra: { "@path": "/extra" }, toString: { "@path": "/t" } } } })]);
+    const result = run([
+      button("b", {
+        functionCall: { "@call": "asNumber", args: { extra: { "@path": "/extra" }, toString: { "@path": "/t" } } },
+      }),
+    ]);
     expect(result.populate.properties).toEqual({ extra: {}, t: {} });
     expect(result.unresolved).toEqual(["/extra", "/t"]);
     expect(result.submit.properties).toEqual({});
@@ -453,7 +563,11 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
         extensions: {
           com_jwcarman_valueSchema: {
             binds: {
-              value: { select: "/kind", cases: { "1": "integer", true: "boolean", text: "text", code: "code" }, default: "date" },
+              value: {
+                select: "/kind",
+                cases: { "1": "integer", true: "boolean", text: "text", code: "code" },
+                default: "date",
+              },
               toString: { select: "/kind" },
             },
           },
@@ -470,7 +584,13 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
               value: {
                 type: "number",
                 mode: "write",
-                constraints: { minimum: { "@prop": "/min" }, maximum: { "@prop": "/max" }, multipleOf: { "@prop": "/step" }, exclusiveMinimum: { "@prop": 5 }, format: "plain" },
+                constraints: {
+                  minimum: { "@prop": "/min" },
+                  maximum: { "@prop": "/max" },
+                  multipleOf: { "@prop": "/step" },
+                  exclusiveMinimum: { "@prop": 5 },
+                  format: "plain",
+                },
               },
             },
           },
@@ -504,7 +624,8 @@ const annotatedCatalog = (extra: Record<string, unknown> = {}): CatalogDocument 
 describe("annotations", () => {
   const run = (components: SurfaceComponent[], extra?: Record<string, unknown>) =>
     surfaceSchema(annotatedCatalog(extra), components, { problems: "collect" });
-  const typeAt = (result: ReturnType<typeof run>, key: string) => (result.populate.properties as Record<string, unknown>)[key];
+  const typeAt = (result: ReturnType<typeof run>, key: string) =>
+    (result.populate.properties as Record<string, unknown>)[key];
 
   it("leave components without a valueSchema extension to inference", () => {
     const result = run([
@@ -526,7 +647,8 @@ describe("annotations", () => {
   });
 
   it("pick a case by a string, number or boolean prop, else the default", () => {
-    const pick = (kind: unknown) => typeAt(run([{ id: "s", component: "Picked", kind, value: { "@path": "/v" } }]), "v");
+    const pick = (kind: unknown) =>
+      typeAt(run([{ id: "s", component: "Picked", kind, value: { "@path": "/v" } }]), "v");
     expect(pick(1)).toEqual({ type: "integer" });
     expect(run([{ id: "s", component: "Picked", kind: 1, value: { "@path": "/v" } }]).submit.properties).toEqual({});
     expect(pick(true)).toEqual({ type: "boolean" });
@@ -549,22 +671,45 @@ describe("annotations", () => {
 
   it("write a write-mode value without needing it, constrained by literal props only", () => {
     const result = run([
-      { id: "e", component: "Editor", value: { "@path": "/n" }, min: 1, max: { "@path": "/max" }, step: { "@call": "x" } },
+      {
+        id: "e",
+        component: "Editor",
+        value: { "@path": "/n" },
+        min: 1,
+        max: { "@path": "/max" },
+        step: { "@call": "x" },
+      },
     ]);
     expect(result.populate).toMatchObject({
       properties: { n: { type: "number", minimum: 1, exclusiveMinimum: { "@prop": 5 }, format: "plain" } },
     });
     expect(result.populate.required).toEqual(["max"]);
     // In the order the annotation's constraints give them.
-    expect(Object.keys((result.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual(["type", "minimum", "exclusiveMinimum", "format"]);
+    expect(Object.keys((result.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual([
+      "type",
+      "minimum",
+      "exclusiveMinimum",
+      "format",
+    ]);
     const bare = run([{ id: "e", component: "Editor", value: { "@path": "/n" } }]);
-    expect(Object.keys((bare.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual(["type", "exclusiveMinimum", "format"]);
-    expect(result.submit.properties).toEqual({ n: { type: "number", minimum: 1, exclusiveMinimum: { "@prop": 5 }, format: "plain" } });
+    expect(Object.keys((bare.populate.properties as Record<string, object | undefined>).n ?? {})).toEqual([
+      "type",
+      "exclusiveMinimum",
+      "format",
+    ]);
+    expect(result.submit.properties).toEqual({
+      n: { type: "number", minimum: 1, exclusiveMinimum: { "@prop": 5 }, format: "plain" },
+    });
   });
 
   it("type a record's fields, sending each field not marked optional", () => {
     const result = run([
-      { id: "f", component: "Form", record: { "@path": "/r" }, fields: [{ name: "a" }, { optional: "b" }, { maybe: "c" }, { name: 7 }] },
+      {
+        id: "f",
+        component: "Form",
+        record: { "@path": "/r" },
+        fields: [{ name: "a" }, { optional: "b" }, { maybe: "c" }, { name: 7 }],
+      },
     ]);
     expect(result.submit.properties).toEqual({
       r: {
@@ -587,7 +732,10 @@ describe("annotations", () => {
             binds: {
               record: {
                 container: { type: "object", properties: { data: { $record: true }, total: { type: "integer" } } },
-                fields: [{ name: "/fields/*/name", type: "text" }, { name: "/fields/*/optional", optional: true, type: "text" }],
+                fields: [
+                  { name: "/fields/*/name", type: "text" },
+                  { name: "/fields/*/optional", optional: true, type: "text" },
+                ],
               },
             },
           },
@@ -617,7 +765,9 @@ describe("annotations", () => {
       type: "object",
       properties: { record: common("DynamicValue"), fields: {} },
       metadata: {
-        extensions: { com_jwcarman_valueSchema: { binds: { record: { container, fields: [{ name: "/fields/*", type: "text" }] } } } },
+        extensions: {
+          com_jwcarman_valueSchema: { binds: { record: { container, fields: [{ name: "/fields/*", type: "text" }] } } },
+        },
       },
     });
     const containers = {
@@ -635,7 +785,12 @@ describe("annotations", () => {
       UntypedMap: form({ additionalProperties: { $record: true } }),
     };
     const result = run(
-      Object.keys(containers).map((name) => ({ id: name, component: name, record: { "@path": `/${name}` }, fields: ["a"] })),
+      Object.keys(containers).map((name) => ({
+        id: name,
+        component: name,
+        record: { "@path": `/${name}` },
+        fields: ["a"],
+      })),
       containers,
     );
     const record = { type: "object", properties: { a: { type: "string" } }, required: ["a"] };
@@ -685,10 +840,9 @@ describe("annotations", () => {
       { problems: "collect" },
     );
     expect(unknown.problems).toEqual([{ code: "unknownValueType", message: 'No value type is named "code".' }]);
-    const noMetadata = surfaceSchema(
-      { catalogId: "c", metadata: {}, components: annotatedCatalog().components },
-      [{ id: "s", component: "Picked", kind: "text", value: { "@path": "/v" } }],
-    );
+    const noMetadata = surfaceSchema({ catalogId: "c", metadata: {}, components: annotatedCatalog().components }, [
+      { id: "s", component: "Picked", kind: "text", value: { "@path": "/v" } },
+    ]);
     expect(noMetadata.problems).toEqual([]);
   });
 });
@@ -755,7 +909,12 @@ describe("maps and select fallbacks", () => {
         component: "Chart",
         data: { "@path": "/sales" },
         format: "money",
-        series: [{ key: "amount" }, { key: "on", format: "date" }, { key: "label", format: "plain" }, { key: "odd", format: "constructor" }],
+        series: [
+          { key: "amount" },
+          { key: "on", format: "date" },
+          { key: "label", format: "plain" },
+          { key: "odd", format: "constructor" },
+        ],
       },
     ]);
     expect(result.populate.properties).toEqual({
@@ -778,7 +937,13 @@ describe("maps and select fallbacks", () => {
 
   it("keeps the first select's value even when no case matches, and ignores inherited case names", () => {
     const result = run([
-      { id: "c", component: "Chart", data: { "@path": "/s" }, format: "money", series: [{ key: "x", format: "toString" }] },
+      {
+        id: "c",
+        component: "Chart",
+        data: { "@path": "/s" },
+        format: "money",
+        series: [{ key: "x", format: "toString" }],
+      },
     ]);
     expect(result.populate.properties).toMatchObject({
       s: { additionalProperties: { properties: { x: { type: "string" } } } },
@@ -814,7 +979,10 @@ describe("maps and select fallbacks", () => {
       },
     ]);
     const conflict = surfaceSchema(
-      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      {
+        ...chart,
+        components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } },
+      },
       [
         { id: "c", component: "Chart", data: { "@path": "/s" }, series: [] },
         { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },
@@ -827,7 +995,10 @@ describe("maps and select fallbacks", () => {
       "/s is used as a map (c.data) and as an array (col); keeping the first.",
     ]);
     const arrayFirst = surfaceSchema(
-      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      {
+        ...chart,
+        components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } },
+      },
       [
         { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },
         { id: "t", component: "Text", text: { "@path": "x" } },
@@ -875,7 +1046,10 @@ describe("maps and select fallbacks", () => {
       s: { type: "object", additionalProperties: { type: "object", properties: { x: { type: "string" } } } },
     });
     const repeated = surfaceSchema(
-      { ...chart, components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } } },
+      {
+        ...chart,
+        components: { ...chart.components, Column: { type: "object", properties: { children: common("ChildList") } } },
+      },
       [
         { id: "a", component: "Text", text: { "@path": "/s/0/x" } },
         { id: "col", component: "Column", children: { path: "/s", componentId: "t" } },

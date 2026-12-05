@@ -2,7 +2,18 @@
 import { describe, expect, it } from "vitest";
 import { SurfaceSchemaError } from "../src";
 import { baseOf, ITEMS, matchAll, pathKeys, pointerOf, valueAt } from "../src/pointer";
-import { arrayNode, insert, leaf, lookup, merge, objectNode, populateSchema, submitSchema, unresolvedPaths, type Node } from "../src/tree";
+import {
+  arrayNode,
+  insert,
+  leaf,
+  lookup,
+  merge,
+  objectNode,
+  populateSchema,
+  submitSchema,
+  unresolvedPaths,
+  type Node,
+} from "../src/tree";
 import { DEFAULT_VALUE_TYPES, resolver } from "../src/valueTypes";
 import type { Problem } from "../src/types";
 
@@ -77,7 +88,10 @@ describe("value types", () => {
     const resolve = resolver({ money: { type: "integer" } }, (name) => unknown.push(name));
     expect(resolve("money")).toEqual({ type: "integer" });
     expect(resolve({ array: "date" })).toEqual({ type: "array", items: { type: "string", format: "date" } });
-    expect(resolve({ array: "text", description: "not an array ref" })).toEqual({ array: "text", description: "not an array ref" });
+    expect(resolve({ array: "text", description: "not an array ref" })).toEqual({
+      array: "text",
+      description: "not an array ref",
+    });
     expect(resolve({ type: "null" })).toEqual({ type: "null" });
     expect(resolve("toString")).toEqual({});
     expect(unknown).toEqual(["toString"]);
@@ -93,9 +107,25 @@ const any = (source: string, use = {}) => leaf({}, { source, ...use });
 
 describe("merging", () => {
   it("combines how each use reads, writes, requires and allows a node", () => {
-    const merged = merge("/a", string("x", { reads: true, optional: true }), string("y", { writes: true, required: true }), problems());
-    expect(merged).toMatchObject({ reads: true, writes: true, required: true, optional: false, sources: new Set(["x", "y"]) });
-    const reversed = merge("/a", string("y", { writes: true }), string("x", { reads: true, optional: true }), problems());
+    const merged = merge(
+      "/a",
+      string("x", { reads: true, optional: true }),
+      string("y", { writes: true, required: true }),
+      problems(),
+    );
+    expect(merged).toMatchObject({
+      reads: true,
+      writes: true,
+      required: true,
+      optional: false,
+      sources: new Set(["x", "y"]),
+    });
+    const reversed = merge(
+      "/a",
+      string("y", { writes: true }),
+      string("x", { reads: true, optional: true }),
+      problems(),
+    );
     expect(reversed).toMatchObject({ reads: true, writes: true, required: false, optional: false });
     expect(merge("/a", string("x", { optional: true }), string("x", { optional: true }), problems())).toMatchObject({
       reads: false,
@@ -118,9 +148,30 @@ describe("merging", () => {
 
   it("keeps the tighter bound and both of any other differing constraint", () => {
     const a = leaf({ type: "number" }, { source: "a" });
-    a.constraints = { minimum: 1, maximum: 9, exclusiveMinimum: 0, exclusiveMaximum: 10, minLength: 1, maxLength: 5, minItems: 2, maxItems: 4, format: "x" };
+    a.constraints = {
+      minimum: 1,
+      maximum: 9,
+      exclusiveMinimum: 0,
+      exclusiveMaximum: 10,
+      minLength: 1,
+      maxLength: 5,
+      minItems: 2,
+      maxItems: 4,
+      format: "x",
+    };
     const b = leaf({ type: "number" }, { source: "b" });
-    b.constraints = { minimum: 3, maximum: 7, exclusiveMinimum: 2, exclusiveMaximum: 8, minLength: 0, maxLength: 9, minItems: 1, maxItems: 3, format: "y", multipleOf: 2 };
+    b.constraints = {
+      minimum: 3,
+      maximum: 7,
+      exclusiveMinimum: 2,
+      exclusiveMaximum: 8,
+      minLength: 0,
+      maxLength: 9,
+      minItems: 1,
+      maxItems: 3,
+      format: "y",
+      multipleOf: 2,
+    };
     const merged = merge("/n", a, b, problems()) as { constraints: Record<string, unknown> };
     expect(merged.constraints).toEqual({
       minimum: 3,
@@ -160,7 +211,12 @@ describe("merging", () => {
 
   it("merges arrays item by item, reporting where items conflict", () => {
     const found = problems();
-    const merged = merge("/a", arrayNode(string("x"), "x"), arrayNode(leaf({ type: "number" }, { source: "y" }), "y"), found);
+    const merged = merge(
+      "/a",
+      arrayNode(string("x"), "x"),
+      arrayNode(leaf({ type: "number" }, { source: "y" }), "y"),
+      found,
+    );
     expect(merged).toMatchObject({ kind: "array", items: { schema: { type: "string" } } });
     expect(found).toEqual([
       {
@@ -176,14 +232,25 @@ describe("merging", () => {
     const merged = merge("", objectNode("x"), arrayNode(string("y"), "y"), found);
     expect(merged.kind).toBe("object");
     expect(found).toEqual([
-      { code: "conflictingTypes", path: "/", message: "/ is used as an object (x) and as an array (y); keeping the first." },
+      {
+        code: "conflictingTypes",
+        path: "/",
+        message: "/ is used as an object (x) and as an array (y); keeping the first.",
+      },
     ]);
     const reversed = problems();
     merge("/c", arrayNode(string("y"), "y"), objectNode("x"), reversed);
     expect(reversed[0]?.message).toBe("/c is used as an array (y) and as an object (x); keeping the first.");
     const many = problems();
-    merge("/d", string("a"), merge("/d", leaf({ type: "number" }, { source: "b" }), leaf({ type: "number" }, { source: "c" }), problems()), many);
-    expect(many[0]?.message).toBe('/d is used as {"type":"string"} (a) and as {"type":"number"} (b, c); keeping the first.');
+    merge(
+      "/d",
+      string("a"),
+      merge("/d", leaf({ type: "number" }, { source: "b" }), leaf({ type: "number" }, { source: "c" }), problems()),
+      many,
+    );
+    expect(many[0]?.message).toBe(
+      '/d is used as {"type":"string"} (a) and as {"type":"number"} (b, c); keeping the first.',
+    );
     const twice = problems();
     merge("/b", arrayNode(string("y"), "y"), string("x"), twice);
     expect(twice[0]?.message).toBe('/b is used as an array (y) and as {"type":"string"} (x); keeping the first.');
@@ -219,7 +286,9 @@ describe("merging", () => {
     expect(refined({ type: "integer" }, { type: "number", minimum: 1 })).toEqual({
       allOf: [{ type: "integer" }, { type: "number", minimum: 1 }],
     });
-    expect(refined({ type: "string" }, { format: "date" })).toEqual({ allOf: [{ type: "string" }, { format: "date" }] });
+    expect(refined({ type: "string" }, { format: "date" })).toEqual({
+      allOf: [{ type: "string" }, { format: "date" }],
+    });
     expect(refined({ anyOf: [date, { format: "x" }] }, { type: "string" })).toEqual({
       allOf: [{ anyOf: [date, { format: "x" }] }, { type: "string" }],
     });
@@ -258,8 +327,12 @@ describe("writing out", () => {
     expect(write({ enum: ["a"] })).toEqual({ anyOf: [{ enum: ["a"] }, { type: "null" }] });
     expect(write({ type: ["string", "number"] })).toEqual({ type: ["string", "number", "null"] });
     expect(write({ type: ["string", "null"] })).toEqual({ type: ["string", "null"] });
-    expect(write({ type: "string", enum: ["a"] })).toEqual({ anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] });
-    expect(write({ type: ["string"], const: "a" })).toEqual({ anyOf: [{ type: ["string"], const: "a" }, { type: "null" }] });
+    expect(write({ type: "string", enum: ["a"] })).toEqual({
+      anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }],
+    });
+    expect(write({ type: ["string"], const: "a" })).toEqual({
+      anyOf: [{ type: ["string"], const: "a" }, { type: "null" }],
+    });
   });
 
   it("requires what is read and not written, at any depth, unless optional", () => {

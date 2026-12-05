@@ -234,7 +234,9 @@ function listItems(at: string, list: Leaf, array: ArrayNode, use: Use, problems:
   const items = leaf(typeof declared === "object" && declared !== null ? (declared as JsonSchema) : {}, {
     source: [...list.sources].join(", "),
   });
-  const merged = listFirst ? merge(`${at}/*`, items, array.items, problems) : merge(`${at}/*`, array.items, items, problems);
+  const merged = listFirst
+    ? merge(`${at}/*`, items, array.items, problems)
+    : merge(`${at}/*`, array.items, items, problems);
   // Items that aren't plain values conflicted (reported, the earlier kept): the list read first stays as it was.
   if (merged.kind !== "leaf") return { ...array, ...use, items: merged };
   return { ...list, ...use, schema: { ...list.schema, items: leafSchema(merged, []) } };
@@ -270,7 +272,10 @@ export function merge(at: string, a: Node, b: Node, problems: Problem[]): Node {
     a.kind === "leaf" && b.kind === "leaf" ? mergeLeaves(a, b, use) : mergeStructure(at, a, b, use, problems);
   const path = at || "/";
   // Reported once per path, naming a few of the uses: a path used thousands of ways would make a huge message.
-  if (merged === undefined && !problems.some((problem) => problem.code === "conflictingTypes" && problem.path === path)) {
+  if (
+    merged === undefined &&
+    !problems.some((problem) => problem.code === "conflictingTypes" && problem.path === path)
+  ) {
     problems.push({
       code: "conflictingTypes",
       path,

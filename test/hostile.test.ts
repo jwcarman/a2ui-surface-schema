@@ -248,7 +248,10 @@ describe("checks", () => {
     expect(checked({ "@call": "regex", args: { value: v, pattern: String.raw`[\-]\u{1F600}` } }).problems).toEqual([]);
     for (const pattern of [String.raw`\p{L}`, String.raw`(a)\1`, "(?<n>a)", "(?<=a)b", "^(a+)+$", "(a|ab)*", "a*a*"]) {
       const result = checked({ "@call": "regex", args: { value: v, pattern } });
-      expect(result.problems.map((problem) => problem.code), pattern).toEqual(["invalidCheck"]);
+      expect(
+        result.problems.map((problem) => problem.code),
+        pattern,
+      ).toEqual(["invalidCheck"]);
       expect(result.submit.properties, pattern).toEqual({ v: { type: "string" } });
     }
   });
@@ -517,7 +520,10 @@ describe("an index in a path", () => {
         { id: "icon", component: "Icon", name: "star" },
       ],
     ]) {
-      const result = derive([{ id: "root", component: "Column", children: components.map((c) => c.id) }, ...components]);
+      const result = derive([
+        { id: "root", component: "Column", children: components.map((c) => c.id) },
+        ...components,
+      ]);
       expect(result.problems).toEqual([]);
       expect(result.populate.properties).toEqual({ tags: strings });
     }
@@ -580,7 +586,10 @@ describe("an index in a path", () => {
           text("a", "/tags"),
           { id: "b", component: "TextField", label: "B", value: { "@path": "/tags/0" } },
         ],
-        { sidecar: { catalogId: catalog.catalogId, components: { Text: { binds: { text: { type } } } } }, problems: "collect" },
+        {
+          sidecar: { catalogId: catalog.catalogId, components: { Text: { binds: { text: { type } } } } },
+          problems: "collect",
+        },
       );
       expect(result.problems).toEqual([]);
       expect(result.populate.properties).toEqual({ tags: { type: "array", items: { type: "string" } } });
@@ -596,7 +605,10 @@ describe("an index in a path", () => {
         text("a", "/tags"),
         { id: "b", component: "TextField", label: "B", value: { "@path": "/tags/0" } },
       ],
-      { sidecar: { catalogId: catalog.catalogId, components: { Text: { binds: { text: { type } } } } }, problems: "collect" },
+      {
+        sidecar: { catalogId: catalog.catalogId, components: { Text: { binds: { text: { type } } } } },
+        problems: "collect",
+      },
     );
     expect(result.problems).toEqual([]);
     expect(result.populate.properties).toEqual({ tags: type });
@@ -684,7 +696,13 @@ describe("a date the basic catalog's sidecar types, as formatDate reads it", () 
   const validate = (() => {
     const result = surfaceSchema(
       catalog,
-      [{ id: "root", component: "Text", text: { "@call": "formatDate", args: { value: { "@path": "/when" }, format: "d" } } }],
+      [
+        {
+          id: "root",
+          component: "Text",
+          text: { "@call": "formatDate", args: { value: { "@path": "/when" }, format: "d" } },
+        },
+      ],
       { sidecar: BASIC_CATALOG_SIDECAR, problems: "collect" },
     );
     return new Ajv2020({ strict: false }).compile((result.populate.properties as { when: object }).when);
@@ -735,12 +753,15 @@ describe("an odd catalog or sidecar", () => {
 
   it("leaves out a sidecar that isn't one, and the pieces of one it can't read", () => {
     expect(collect(catalog, [text("root", "/a")], { sidecar: null }).problems).toEqual([
-      { code: "invalidAnnotation", message: 'The sidecar isn\'t used: it isn\'t an object with a string "catalogId".' },
+      { code: "invalidAnnotation", message: "The sidecar isn't used: it isn't an object with a string \"catalogId\"." },
     ]);
     const odd = { ...BASIC_CATALOG_SIDECAR, components: { Text: { binds: { text: { type: 5 } } } } };
     const result = collect(catalog, [text("root", "/a")], { sidecar: odd });
     expect(result.problems).toEqual([
-      { code: "invalidAnnotation", message: "The sidecar's components.Text.binds.text isn't used: its type isn't a type." },
+      {
+        code: "invalidAnnotation",
+        message: "The sidecar's components.Text.binds.text isn't used: its type isn't a type.",
+      },
     ]);
     // The catalog's own type stands.
     expect(result.populate.properties).toEqual({ a: { type: "string" } });
@@ -762,7 +783,10 @@ describe("an odd catalog or sidecar", () => {
       { id: "again", component: "X", v: { "@path": "/b" } },
     ]);
     expect(result.problems).toEqual([
-      { code: "invalidAnnotation", message: "X's annotation binds.v isn't used: its mode isn't read, write or readWrite." },
+      {
+        code: "invalidAnnotation",
+        message: "X's annotation binds.v isn't used: its mode isn't read, write or readWrite.",
+      },
     ]);
   });
 
@@ -774,7 +798,9 @@ describe("an odd catalog or sidecar", () => {
 
   it("reads a component defined as something other than a schema as undefined", () => {
     for (const definition of [null, 5, "X", []]) {
-      expect(collect({ catalogId: "c", components: { X: definition } }, [{ id: "root", component: "X" }]).problems).toEqual([
+      expect(
+        collect({ catalogId: "c", components: { X: definition } }, [{ id: "root", component: "X" }]).problems,
+      ).toEqual([
         { code: "unknownComponent", component: "root", message: 'root is a "X", which the catalog doesn\'t define.' },
       ]);
     }
@@ -799,7 +825,10 @@ describe("an odd catalog or sidecar", () => {
         X: {
           properties: {
             option: {
-              anyOf: [null, { type: "object", properties: { label: { $ref: "common_types.json#/$defs/DynamicString" } } }],
+              anyOf: [
+                null,
+                { type: "object", properties: { label: { $ref: "common_types.json#/$defs/DynamicString" } } },
+              ],
             },
           },
         },
@@ -891,7 +920,9 @@ describe("an annotation without a mode", () => {
     const fn = (extension?: object) => ({
       type: "object",
       returnType: "string",
-      properties: { args: { type: "object", properties: { value: { $ref: "common_types.json#/$defs/DynamicValue" } } } },
+      properties: {
+        args: { type: "object", properties: { value: { $ref: "common_types.json#/$defs/DynamicValue" } } },
+      },
       ...(extension === undefined ? {} : { metadata: { extensions: { com_jwcarman_valueSchema: extension } } }),
     });
     const functions = {
@@ -976,16 +1007,24 @@ describe("a combined date and time picker's value, as the renderer writes it", (
     return new Ajv2020({ strict: false }).compile((result.submit.properties as { when: object }).when);
   })();
 
-  it.each(["2025-12-15T10:15", "2025-12-15T10:15:00", "2025-12-15T00:00:00", "", "T10:15:00", "2025-12-15T:00", "T:00"])(
-    "takes %j, which it writes as the date or the time is picked or cleared",
+  it.each([
+    "2025-12-15T10:15",
+    "2025-12-15T10:15:00",
+    "2025-12-15T00:00:00",
+    "",
+    "T10:15:00",
+    "2025-12-15T:00",
+    "T:00",
+  ])("takes %j, which it writes as the date or the time is picked or cleared", (value) => {
+    expect(validate(value)).toBe(true);
+  });
+
+  it.each(["2025-12-15", "10:15", "T", "2025-12-15T", "T:01", "garbage"])(
+    "refuses %j, which it never writes",
     (value) => {
-      expect(validate(value)).toBe(true);
+      expect(validate(value)).toBe(false);
     },
   );
-
-  it.each(["2025-12-15", "10:15", "T", "2025-12-15T", "T:01", "garbage"])("refuses %j, which it never writes", (value) => {
-    expect(validate(value)).toBe(false);
-  });
 });
 
 describe("work a surface can make", () => {
@@ -997,8 +1036,16 @@ describe("work a surface can make", () => {
       const id = level === 0 ? "root" : `c${level}`;
       components.push({ id, component: "Column", children: [`a${level}`, `b${level}`] });
       const under = level === 0 ? "/" : "";
-      components.push({ id: `a${level}`, component: "List", children: { componentId: `c${level + 1}`, path: `${under}a` } });
-      components.push({ id: `b${level}`, component: "List", children: { componentId: `c${level + 1}`, path: `${under}b` } });
+      components.push({
+        id: `a${level}`,
+        component: "List",
+        children: { componentId: `c${level + 1}`, path: `${under}a` },
+      });
+      components.push({
+        id: `b${level}`,
+        component: "List",
+        children: { componentId: `c${level + 1}`, path: `${under}b` },
+      });
     }
     components.push(text(`c${levels}`, "leaf"));
     // The limit is 100,000; a lower one reaches the cut without walking that far.
@@ -1018,11 +1065,7 @@ describe("work a surface can make", () => {
   });
 
   it("walks a surface of exactly the limit's visits whole", () => {
-    const components = [
-      { id: "root", component: "Column", children: ["a", "b"] },
-      text("a", "/a"),
-      text("b", "/b"),
-    ];
+    const components = [{ id: "root", component: "Column", children: ["a", "b"] }, text("a", "/a"), text("b", "/b")];
     LIMITS.visits = 3;
     try {
       expect(derive(components).problems).toEqual([]);
@@ -1055,13 +1098,21 @@ describe("work a surface can make", () => {
     ]);
     // Five are all named; a conflict at another path is its own.
     const five = [0, 1, 2, 3, 4].map((i) => text(`s${i}`, "/x"));
-    const boxes = ["/x", "/y"].map((path, i) => ({ id: `b${i}`, component: "CheckBox", label: "B", value: { "@path": path } }));
+    const boxes = ["/x", "/y"].map((path, i) => ({
+      id: `b${i}`,
+      component: "CheckBox",
+      label: "B",
+      value: { "@path": path },
+    }));
     const others = [...five, text("y", "/y"), ...boxes];
-    expect(derive([{ id: "root", component: "Column", children: others.map((c) => c.id) }, ...others]).problems).toEqual([
+    expect(
+      derive([{ id: "root", component: "Column", children: others.map((c) => c.id) }, ...others]).problems,
+    ).toEqual([
       {
         code: "conflictingTypes",
         path: "/x",
-        message: '/x is used as {"type":"string"} (s0, s1, s2, s3, s4) and as {"type":"boolean"} (b0); keeping the first.',
+        message:
+          '/x is used as {"type":"string"} (s0, s1, s2, s3, s4) and as {"type":"boolean"} (b0); keeping the first.',
       },
       {
         code: "conflictingTypes",
@@ -1082,7 +1133,12 @@ describe("work a surface can make", () => {
   it("is linear in the contexts one event is sent with", () => {
     const buttons = [];
     for (let i = 0; i < 8000; i += 1) {
-      buttons.push({ id: `b${i}`, component: "Button", child: "label", action: { event: { name: "pick", context: { id: i } } } });
+      buttons.push({
+        id: `b${i}`,
+        component: "Button",
+        child: "label",
+        action: { event: { name: "pick", context: { id: i } } },
+      });
     }
     const started = performance.now();
     const result = derive([
@@ -1170,7 +1226,10 @@ describe("an event's context, as the renderer resolves it", () => {
         message: "go sends a value nested more than 100 levels deep, which isn't typed.",
       },
     ]);
-    expect(result.events.go).toMatchObject({ properties: { deep: {}, kept: { const: 1 } }, required: ["deep", "kept"] });
+    expect(result.events.go).toMatchObject({
+      properties: { deep: {}, kept: { const: 1 } },
+      required: ["deep", "kept"],
+    });
   });
 
   it("refuses an event with no name, as the renderer does", () => {
@@ -1179,7 +1238,11 @@ describe("an event's context, as the renderer resolves it", () => {
       { id: "root", component: "Button", child: "label", action: { event: { name: "" } } },
     ]);
     expect(result.problems).toEqual([
-      { code: "invalidExpression", component: "root", message: "root sends an event with no name, which the renderer refuses." },
+      {
+        code: "invalidExpression",
+        component: "root",
+        message: "root sends an event with no name, which the renderer refuses.",
+      },
     ]);
     expect(result.events).toEqual({});
   });

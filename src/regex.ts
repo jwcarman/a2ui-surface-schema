@@ -39,7 +39,9 @@ export function complement(ranges: Range[]): Range[] {
   const sorted = [...ranges].sort((a, b) => a.start - b.start);
   // Each gap runs from the end of what came before (the furthest any range reached) to the next range's start.
   // Each gap runs from past the furthest end before it to just before its range.
-  const gaps = sorted.map((part, i) => range(Math.max(-1, ...sorted.slice(0, i).map((before) => before.end)) + 1, part.start - 1));
+  const gaps = sorted.map((part, i) =>
+    range(Math.max(-1, ...sorted.slice(0, i).map((before) => before.end)) + 1, part.start - 1),
+  );
   const last = Math.max(-1, ...sorted.map((part) => part.end));
   return normalize([...gaps, range(last + 1, MAX_CODE_POINT)]);
 }
@@ -247,7 +249,14 @@ const startsQuantifier = (cp: number | undefined): boolean => cp === 0x2a || cp 
 
 function quantifier(s: Scanner, child: RegexNode): RegexNode {
   const q = s.next();
-  const bounds = q === 0x2a ? { min: 0, max: null } : q === 0x2b ? { min: 1, max: null } : q === 0x3f ? { min: 0, max: 1 } : braced(s);
+  const bounds =
+    q === 0x2a
+      ? { min: 0, max: null }
+      : q === 0x2b
+        ? { min: 1, max: null }
+        : q === 0x3f
+          ? { min: 0, max: 1 }
+          : braced(s);
   // Lazy or greedy, it backtracks the same.
   s.eat(0x3f);
   if (startsQuantifier(s.peek())) throw new Refused("Possessive or chained quantifiers are not supported");
@@ -365,7 +374,8 @@ const unbounded = (node: RegexNode): boolean => isStar(node) || children(node).s
 
 /** `(a+)+`: an unbounded repeat inside a repeat of more than one. */
 const nestedQuantifier = (node: RegexNode): boolean =>
-  (node.kind === "repeat" && (node.max ?? Infinity) > 1 && unbounded(node.child)) || children(node).some(nestedQuantifier);
+  (node.kind === "repeat" && (node.max ?? Infinity) > 1 && unbounded(node.child)) ||
+  children(node).some(nestedQuantifier);
 
 /** `(a|ab)*`: an unbounded repeat of branches that can start alike. */
 function overlappingAlternation(node: RegexNode): boolean {
@@ -410,7 +420,8 @@ export function refusal(pattern: string): string | undefined {
   } catch (error) {
     return `a pattern the renderer doesn't read (${(error as Error).message}): "${pattern}"`;
   }
-  if (nestedQuantifier(tree)) return `a pattern that could take exponential time (a repeat inside a repeat): "${pattern}"`;
+  if (nestedQuantifier(tree))
+    return `a pattern that could take exponential time (a repeat inside a repeat): "${pattern}"`;
   if (overlappingAlternation(tree)) {
     return `a pattern that could take exponential time (repeated branches that start alike): "${pattern}"`;
   }

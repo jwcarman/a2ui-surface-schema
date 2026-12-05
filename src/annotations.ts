@@ -7,7 +7,8 @@ export type Report = (place: string, why: string) => void;
 
 type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Where a piece is: the whole annotation, or a path inside it. */
 interface Place {
@@ -34,8 +35,7 @@ const isSelect = (value: unknown): boolean =>
   typeof value === "string" ||
   (Array.isArray(value) && value.length > 0 && value.every((pointer) => typeof pointer === "string"));
 
-const isLiteral = (value: unknown): boolean =>
-  value === null || ["string", "number", "boolean"].includes(typeof value);
+const isLiteral = (value: unknown): boolean => value === null || ["string", "number", "boolean"].includes(typeof value);
 
 const isRule = (rule: unknown): boolean =>
   isObject(rule) &&
@@ -52,10 +52,16 @@ const RULES = {
   container: [isTypeRef, "its container isn't a type"],
   select: [isSelect, "its select isn't a pointer or a list of them"],
   cases: [(value) => isObject(value) && Object.values(value).every(isTypeRef), "its cases aren't types by value"],
-  when: [(value) => Array.isArray(value) && value.every(isRule), "its when isn't a list of rules, each a match and a type"],
+  when: [
+    (value) => Array.isArray(value) && value.every(isRule),
+    "its when isn't a list of rules, each a match and a type",
+  ],
   nullable: [(value) => typeof value === "boolean", "its nullable isn't true or false"],
   optional: [(value) => typeof value === "boolean", "its optional isn't true or false"],
-  mode: [(value) => value === "read" || value === "write" || value === "readWrite", "its mode isn't read, write or readWrite"],
+  mode: [
+    (value) => value === "read" || value === "write" || value === "readWrite",
+    "its mode isn't read, write or readWrite",
+  ],
   constraints: [isObject, "its constraints aren't an object"],
   name: [(value) => typeof value === "string", "its name isn't a pointer"],
 } satisfies Record<string, [test: (value: unknown) => boolean, why: string]>;
@@ -184,7 +190,8 @@ export function checkedSidecar(value: unknown, report: Report): Sidecar | undefi
     catalogId: () => undefined,
     version: (held, where) => version(held, place, where, report),
     types: (held, where) => types(held, place, where, report),
-    components: (held, where) => entries(held, place, where, report, (entry, name) => component(entry, place, name, report)),
+    components: (held, where) =>
+      entries(held, place, where, report, (entry, name) => component(entry, place, name, report)),
     functions: (held, where) => entries(held, place, where, report, (entry, name) => fn(entry, place, name, report)),
   });
   // Its catalogId is a string, as checked above.

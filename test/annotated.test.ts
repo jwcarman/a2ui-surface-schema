@@ -40,7 +40,9 @@ const catalog: CatalogDocument = {
       properties: { label: { type: "string" }, value: dynamic("Value"), format: { enum: ["number", "money"] } },
       metadata: {
         extensions: {
-          com_jwcarman_valueSchema: { binds: { value: { select: "/format", cases: { money: "money" }, default: "number" } } },
+          com_jwcarman_valueSchema: {
+            binds: { value: { select: "/format", cases: { money: "money" }, default: "number" } },
+          },
         },
       },
     },
@@ -304,11 +306,10 @@ describe("a function's annotated args", () => {
   });
 
   it("apply to a function the catalog doesn't define, which is still reported", () => {
-    const result = surfaceSchema(
-      basicCatalog,
-      [text("root", "formatDay", { value: at("/due") })],
-      { sidecar: { ...sidecar, functions: { formatDay: { args: { value: { type: "date" } } } } }, problems: "collect" },
-    );
+    const result = surfaceSchema(basicCatalog, [text("root", "formatDay", { value: at("/due") })], {
+      sidecar: { ...sidecar, functions: { formatDay: { args: { value: { type: "date" } } } } },
+      problems: "collect",
+    });
     expect(result.problems.map((problem) => problem.code)).toEqual(["unknownFunction"]);
     expect(result.populate.properties).toEqual({ due: { type: "string", format: "date" } });
   });
@@ -372,9 +373,9 @@ describe("an annotation's unknown value type", () => {
         },
       },
     };
-    expect(() => surfaceSchema(broken, [{ id: "root", component: "Stat", label: "X", value: { "@path": "/x" } }])).toThrow(
-      /\[unknownValueType\] No value type is named "currency"/,
-    );
+    expect(() =>
+      surfaceSchema(broken, [{ id: "root", component: "Stat", label: "X", value: { "@path": "/x" } }]),
+    ).toThrow(/\[unknownValueType\] No value type is named "currency"/);
   });
 });
 

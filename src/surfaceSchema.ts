@@ -188,7 +188,9 @@ const isFiniteNumber = (value: unknown): value is number => Number.isFinite(valu
 function bounds(args: Json, min: string, max: string, whole: boolean): Tested | string {
   if (args.min === undefined && args.max === undefined) return "neither a min nor a max";
   const usable = (bound: unknown) =>
-    bound === undefined || isDynamic(bound) || (isFiniteNumber(bound) && (!whole || (Number.isInteger(bound) && bound >= 0)));
+    bound === undefined ||
+    isDynamic(bound) ||
+    (isFiniteNumber(bound) && (!whole || (Number.isInteger(bound) && bound >= 0)));
   if (!usable(args.min) || !usable(args.max)) {
     return whole ? "min and max that aren't whole numbers of 0 or more" : "min and max that aren't numbers";
   }
@@ -451,7 +453,9 @@ class Walk {
       return;
     }
     this.#budget -= 1;
-    this.nested({ component }, () => { this.walkComponent(component, base); });
+    this.nested({ component }, () => {
+      this.walkComponent(component, base);
+    });
   }
 
   walkComponent(component: SurfaceComponent, base: string): void {
@@ -577,10 +581,14 @@ class Walk {
       // A part that isn't a schema declares nothing.
       if (!isObject(part)) return;
       const local = this.local(part);
-      if (local !== undefined) return this.following(local, undefined, () => { gather(local); });
+      if (local !== undefined)
+        return this.following(local, undefined, () => {
+          gather(local);
+        });
       if (isObject(part.properties)) {
         // A prop with no default reaches nothing, as one that isn't there does.
-        for (const [name, prop] of Object.entries(part.properties)) defaults[name] = isObject(prop) ? prop.default : undefined;
+        for (const [name, prop] of Object.entries(part.properties))
+          defaults[name] = isObject(prop) ? prop.default : undefined;
       }
       if (Array.isArray(part.allOf)) for (const inner of part.allOf) gather(inner as JsonSchema);
     };
@@ -611,7 +619,6 @@ class Walk {
     if (chosen !== undefined) return this.resolve(chosen);
     return rule.default === undefined ? {} : this.resolve(rule.default);
   }
-
 
   /**
    * A bound value an annotation types: a component's prop, or a call's arg. Its pointers read `literals`: the
@@ -773,7 +780,10 @@ class Walk {
         return;
       }
       const local = this.local(part);
-      if (local !== undefined) return this.following(local, undefined, () => { gather(local); });
+      if (local !== undefined)
+        return this.following(local, undefined, () => {
+          gather(local);
+        });
       if (isObject(part.properties)) {
         for (const [name, prop] of Object.entries(part.properties)) {
           // A prop whose schema is `false` can't be given, so it isn't declared.
@@ -841,7 +851,8 @@ class Walk {
    * it stands for, keeping its literal branches for a value written out; read the second as Action.
    */
   union(branches: JsonSchema[]): Shape | undefined {
-    if (branches.some((branch) => isObject(branch.properties) && isObject(branch.properties.event))) return { kind: "action" };
+    if (branches.some((branch) => isObject(branch.properties) && isObject(branch.properties.event)))
+      return { kind: "action" };
     // Either of several Dynamic* types (a Stat's value: a string or a number) binds a path holding either.
     const shapes = branches.map((branch) => this.shape(branch));
     if (shapes.every((shape) => shape.kind === "dynamic")) {
@@ -1065,7 +1076,10 @@ class Walk {
    * with contexts of different keys or types is a problem: a handler takes one shape.
    */
   events(): Record<string, JsonSchema> {
-    interface Seen { schemas: Map<string, JsonSchema>; shapes: { shape: Shaped; component: string }[] }
+    interface Seen {
+      schemas: Map<string, JsonSchema>;
+      shapes: { shape: Shaped; component: string }[];
+    }
     const byName = new Map<string, Seen>();
     const more = new Map<string, number>();
     for (const { name, component, context } of this.sent) {
@@ -1112,7 +1126,12 @@ class Walk {
       properties.push([key, this.contextValueSchema(value, sender)]);
       if (this.alwaysSent(value, sender)) required.push(key);
     }
-    return { type: "object", properties: Object.fromEntries(properties), ...(required.length > 0 ? { required } : {}), additionalProperties: false };
+    return {
+      type: "object",
+      properties: Object.fromEntries(properties),
+      ...(required.length > 0 ? { required } : {}),
+      additionalProperties: false,
+    };
   }
 
   /** It always has a value when `sender` acts: a literal, or a path the sender's own checks need present. */
@@ -1143,7 +1162,9 @@ class Walk {
 
   /** A literal prop may hold bindings inside it (a ChoicePicker option's label), however deep it nests. */
   literal(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
-    this.nested(scope, () => { this.literalValue(scope, value, schema, writes); });
+    this.nested(scope, () => {
+      this.literalValue(scope, value, schema, writes);
+    });
   }
 
   literalValue(scope: Scope, value: unknown, schema: JsonSchema, writes: boolean): void {
@@ -1180,7 +1201,9 @@ class Walk {
 
   /** A function call's arguments are typed by the function's definition in the catalog. */
   walkCall(scope: Scope, call: { "@call": string; args?: Json }): void {
-    this.nested(scope, () => { this.walkArgs(scope, call); });
+    this.nested(scope, () => {
+      this.walkArgs(scope, call);
+    });
   }
 
   walkArgs(scope: Scope, call: { "@call": string; args?: Json }): void {
@@ -1206,7 +1229,7 @@ class Walk {
         message: `${scope.component.id} calls "${call["@call"]}", which the catalog doesn't define.`,
       });
     }
-    const argsSchema = isObject(definition?.properties) ? (definition.properties).args : undefined;
+    const argsSchema = isObject(definition?.properties) ? definition.properties.args : undefined;
     const declared = isObject(argsSchema) && isObject(argsSchema.properties) ? argsSchema.properties : {};
     const annotations = this.argsOf(call["@call"], definition);
     const template = call["@call"] === "formatString" ? call.args?.value : undefined;
@@ -1271,7 +1294,10 @@ class Walk {
       if (keys === undefined) return;
       const target = JSON.stringify(keys);
       const types = { ...targets.get(target)?.types };
-      targets.set(target, { keys, types: check.type === undefined ? types : mergeConstraints(types, { type: check.type }) });
+      targets.set(target, {
+        keys,
+        types: check.type === undefined ? types : mergeConstraints(types, { type: check.type }),
+      });
     });
     for (const [target, { keys, types }] of targets) {
       const node = leaf({}, { source: id, checkedBy: new Set([id]) });
@@ -1345,11 +1371,13 @@ class Walk {
         component: id,
         path,
         message: `${id} reads "${path}", a relative path outside a template; write it as "/${path}".`,
-      }); return;
+      });
+      return;
     }
     const keys = pathKeys(path, scope.base);
     if (keys.length === 0) {
-      refuse({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` }); return;
+      refuse({ code: "emptyPath", component: id, path, message: `${id} binds "${path}", which names nothing.` });
+      return;
     }
     const forbidden = keys.find((key) => FORBIDDEN.has(key));
     if (forbidden !== undefined) {
@@ -1358,7 +1386,8 @@ class Walk {
         component: id,
         path,
         message: `${id} binds "${path}", whose key "${forbidden}" the renderer refuses.`,
-      }); return;
+      });
+      return;
     }
     if (keys.length > MAX_DEPTH) {
       refuse({
@@ -1366,7 +1395,8 @@ class Walk {
         component: id,
         path,
         message: `${id} binds a path more than ${MAX_DEPTH} keys deep, which isn't read.`,
-      }); return;
+      });
+      return;
     }
     return keys;
   }
@@ -1402,9 +1432,7 @@ export function surfaceSchema(
   return structuredClone({
     populate: { ...header, ...populateSchema(walk.root) },
     submit: { ...header, ...submitSchema(walk.root) },
-    events: Object.fromEntries(
-      Object.entries(events).map(([name, schema]) => [name, { ...header, ...schema }]),
-    ),
+    events: Object.fromEntries(Object.entries(events).map(([name, schema]) => [name, { ...header, ...schema }])),
     unresolved: unresolvedPaths(walk.root),
     problems: walk.problems,
   });

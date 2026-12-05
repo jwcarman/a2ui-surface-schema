@@ -128,7 +128,10 @@ describe("templates and events", () => {
         {
           id: "n",
           component: "Text",
-          text: { "@call": "formatNumber", args: { value: { "@call": "@index", args: { offset: { "@path": "/start" } } } } },
+          text: {
+            "@call": "formatNumber",
+            args: { value: { "@call": "@index", args: { offset: { "@path": "/start" } } } },
+          },
         },
         { id: "none", component: "List", children: { componentId: "n", path: "/" } },
       ],
@@ -145,7 +148,12 @@ describe("templates and events", () => {
         { id: "root", component: "Column", children: ["a", "b"] },
         { id: "label", component: "Text", text: "Go" },
         { id: "a", component: "Button", child: "label", action: "go" },
-        { id: "b", component: "Button", child: "label", action: { event: { name: "go", context: { id: { "@path": "id" } } } } },
+        {
+          id: "b",
+          component: "Button",
+          child: "label",
+          action: { event: { name: "go", context: { id: { "@path": "id" } } } },
+        },
       ],
       { problems: "collect" },
     );
@@ -172,12 +180,19 @@ describe("merging uses", () => {
         { id: "root", component: "Column", children: ["name", "whole", "flat"] },
         { id: "name", component: "Text", text: { "@path": "/customer/name" } },
         { id: "label", component: "Text", text: "Go" },
-        { id: "whole", component: "Button", child: "label", action: { event: { name: "go", context: { c: { "@path": "/customer" } } } } },
+        {
+          id: "whole",
+          component: "Button",
+          child: "label",
+          action: { event: { name: "go", context: { c: { "@path": "/customer" } } } },
+        },
         { id: "flat", component: "Text", text: { "@path": "/customer" } },
       ],
       { problems: "collect" },
     );
-    expect(result.problems[0]?.message).toMatch(/^\/customer is used as an object \(name, whole\) and as \{"type":"string"\}/);
+    expect(result.problems[0]?.message).toMatch(
+      /^\/customer is used as an object \(name, whole\) and as \{"type":"string"\}/,
+    );
     expect(result.events.go?.properties).toEqual({
       c: { type: "object", properties: { name: { type: "string" } } },
     });
@@ -211,7 +226,10 @@ describe("annotations", () => {
 
   it("let a bound call type its own arguments, and keep literal constraints", () => {
     const result = surfaceSchema(
-      annotated({ value: { type: "integer", constraints: { multipleOf: 5, maximum: { "@prop": "/max" } } } }, { max: {} }),
+      annotated(
+        { value: { type: "integer", constraints: { multipleOf: 5, maximum: { "@prop": "/max" } } } },
+        { max: {} },
+      ),
       [
         { id: "root", component: "Column", children: ["a", "b"] },
         { id: "a", component: "Thing", value: { "@call": "formatNumber", args: { value: { "@path": "/n" } } } },
@@ -222,11 +240,16 @@ describe("annotations", () => {
   });
 
   it("hold records one at a time or in an array, reading fields through objects too", () => {
-    const fields = [{ name: "/columns/*/field", select: "/columns/*/format", cases: { date: "date" }, default: "text" }];
+    const fields = [
+      { name: "/columns/*/field", select: "/columns/*/format", cases: { date: "date" }, default: "text" },
+    ];
     const components = (columns: unknown): SurfaceComponent[] => [
       { id: "root", component: "Thing", value: { "@path": "/rows" }, columns },
     ];
-    const one = surfaceSchema(annotated({ value: { fields } }, { columns: {} }), components({ a: { field: "due", format: "date" } }));
+    const one = surfaceSchema(
+      annotated({ value: { fields } }, { columns: {} }),
+      components({ a: { field: "due", format: "date" } }),
+    );
     expect(props(one).rows).toEqual({
       type: "object",
       properties: { due: { type: "string", format: "date" } },
@@ -262,7 +285,10 @@ describe("annotations", () => {
 
   it("let an edited record's fields be sent but not required to populate", () => {
     const result = surfaceSchema(
-      annotated({ value: { mode: "write", container: "array", fields: [{ name: "/columns/*", type: "text" }] } }, { columns: {} }),
+      annotated(
+        { value: { mode: "write", container: "array", fields: [{ name: "/columns/*", type: "text" }] } },
+        { columns: {} },
+      ),
       [{ id: "root", component: "Thing", value: { "@path": "/rows" }, columns: ["a"] }],
     );
     expect(result.populate.required).toBeUndefined();

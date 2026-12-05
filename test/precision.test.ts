@@ -24,7 +24,11 @@ const catalog: CatalogDocument = {
         args: { value: { select: "/unit", cases: { percent: "number" }, default: "text" } },
       }),
     },
-    bare: { type: "object", returnType: "string", metadata: ext({ args: { value: { select: "/unit", default: "text" } } }) },
+    bare: {
+      type: "object",
+      returnType: "string",
+      metadata: ext({ args: { value: { select: "/unit", default: "text" } } }),
+    },
   },
   components: {
     Column: { type: "object", properties: { children: { $ref: "common_types.json#/$defs/ChildList" } } },
@@ -62,7 +66,9 @@ const catalog: CatalogDocument = {
     Styled: {
       type: "object",
       allOf: [{ $ref: "#/$defs/Styled" }, { properties: { value: dynamic("Value") } }],
-      metadata: ext({ binds: { value: { select: ["/style/inner", "/style"], cases: { money: "integer" }, default: "text" } } }),
+      metadata: ext({
+        binds: { value: { select: ["/style/inner", "/style"], cases: { money: "integer" }, default: "text" } },
+      }),
     },
     Grid: {
       type: "object",
@@ -72,7 +78,11 @@ const catalog: CatalogDocument = {
           rows: {
             container: "array",
             fields: [
-              { name: "/columns/*/field", when: [{ match: { "/columns/*/kind": "n" }, type: "number" }], default: "text" },
+              {
+                name: "/columns/*/field",
+                when: [{ match: { "/columns/*/kind": "n" }, type: "number" }],
+                default: "text",
+              },
             ],
           },
         },

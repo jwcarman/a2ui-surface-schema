@@ -94,7 +94,12 @@ describe("a catalog serialized with anyOf unions", () => {
       kind: { "@path": "/kind" },
       size: "sm",
     },
-    { id: "go", component: "Button", label: "Go", action: { event: { name: "go", context: { count: { "@path": "/count" } } } } },
+    {
+      id: "go",
+      component: "Button",
+      label: "Go",
+      action: { event: { name: "go", context: { count: { "@path": "/count" } } } },
+    },
   ]);
 
   it("reads a bindable prop as its literal type, without the catalog's prose", () => {

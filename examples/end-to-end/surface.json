@@ -14,7 +14,10 @@
       "label": "Name",
       "value": { "@path": "/contact/name" },
       "@checks": [
-        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } }, "message": "Required" },
+        {
+          "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } },
+          "message": "Required"
+        },
         {
           "condition": { "@call": "length", "args": { "value": { "@path": "/contact/name" }, "max": 80 } },
           "message": "At most 80 characters"
@@ -27,7 +30,10 @@
       "label": "Email",
       "value": { "@path": "/contact/email" },
       "@checks": [
-        { "condition": { "@call": "email", "args": { "value": { "@path": "/contact/email" } } }, "message": "Not an email" }
+        {
+          "condition": { "@call": "email", "args": { "value": { "@path": "/contact/email" } } },
+          "message": "Not an email"
+        }
       ]
     },
     {
@@ -55,8 +61,14 @@
       "component": "Button",
       "child": "saveLabel",
       "@checks": [
-        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/id" } } }, "message": "No contact" },
-        { "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } }, "message": "Required" },
+        {
+          "condition": { "@call": "required", "args": { "value": { "@path": "/contact/id" } } },
+          "message": "No contact"
+        },
+        {
+          "condition": { "@call": "required", "args": { "value": { "@path": "/contact/name" } } },
+          "message": "Required"
+        },
         {
           "condition": { "@call": "length", "args": { "value": { "@path": "/contact/name" }, "max": 80 } },
           "message": "At most 80 characters"

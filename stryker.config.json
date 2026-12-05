@@ -5,21 +5,10 @@
     "configFile": "vitest.config.ts"
   },
   "coverageAnalysis": "perTest",
-  "mutate": [
-    "src/**/*.ts",
-    "!src/index.ts"
-  ],
-  "reporters": [
-    "clear-text",
-    "progress",
-    "html"
-  ],
+  "mutate": ["src/**/*.ts", "!src/index.ts"],
+  "reporters": ["clear-text", "progress", "html"],
   "thresholds": {
     "break": 100
   },
-  "ignorePatterns": [
-    "docs",
-    "site",
-    ".venv"
-  ]
+  "ignorePatterns": ["docs", "site", ".venv"]
 }

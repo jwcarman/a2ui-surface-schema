@@ -6,13 +6,21 @@ import { surfaceSchema, SurfaceSchemaError, type CatalogDocument, type SurfaceCo
 const common = (name: string) => ({ $ref: `common_types.json#/$defs/${name}` });
 const header = { $schema: "https://json-schema.org/draft/2020-12/schema" };
 
-const table = (container: TypeRef | undefined, extension: Record<string, unknown> = { templates: { rowActions: "rows" } }) => ({
+const table = (
+  container: TypeRef | undefined,
+  extension: Record<string, unknown> = { templates: { rowActions: "rows" } },
+) => ({
   type: "object",
   properties: { rows: common("DynamicValue"), columns: { type: "array" }, rowActions: common("ChildList") },
   metadata: {
     extensions: {
       com_jwcarman_valueSchema: {
-        binds: { rows: { ...(container === undefined ? {} : { container }), fields: [{ name: "/columns/*/field", type: "text" }] } },
+        binds: {
+          rows: {
+            ...(container === undefined ? {} : { container }),
+            fields: [{ name: "/columns/*/field", type: "text" }],
+          },
+        },
         ...extension,
       },
     },
@@ -129,7 +137,9 @@ describe("one event name sent from several places", () => {
 
   it("is one shape when a nullable value meets one of its types, and names each type a value allows", () => {
     const maybe: SurfaceComponent = { id: "m", component: "Maybe", value: { "@path": "/maybe" } };
-    expect(run([root("a", "b", "m"), button("a", { v: { "@path": "/maybe" } }), button("b", { v: "x" }), maybe]).problems).toEqual([]);
+    expect(
+      run([root("a", "b", "m"), button("a", { v: { "@path": "/maybe" } }), button("b", { v: "x" }), maybe]).problems,
+    ).toEqual([]);
     expect(
       run([root("a", "b", "m"), button("a", { v: { "@path": "/maybe" } }), button("b", { v: 1 }), maybe]).problems.map(
         (problem) => problem.message,
@@ -184,7 +194,12 @@ describe("one event name sent from several places", () => {
       root("a", "b", "c"),
       button("a", { v: { x: 1 } }),
       button("b", { v: [1] }),
-      { id: "c", component: "Button", label: "Go", action: { event: { name: "go", context: { v: { "@path": "/v" } } } } },
+      {
+        id: "c",
+        component: "Button",
+        label: "Go",
+        action: { event: { name: "go", context: { v: { "@path": "/v" } } } },
+      },
       { id: "d", component: "Display", value: { "@path": "/v" } },
     ]);
     expect(result.problems.map((problem) => problem.message)).toEqual([
@@ -291,7 +306,12 @@ describe("a template repeated over another prop's records", () => {
   it("is reported apart from a conflict at the same path", () => {
     const result = run([
       { id: "root", component: "Column", children: ["table", "count"] },
-      { id: "table", component: "PlainTable", rows: { "@path": "/people" }, rowActions: { componentId: "hello", path: "/folks" } },
+      {
+        id: "table",
+        component: "PlainTable",
+        rows: { "@path": "/people" },
+        rowActions: { componentId: "hello", path: "/folks" },
+      },
       hello,
       { id: "count", component: "Display", count: { "@path": "/folks" } },
     ]);
@@ -323,21 +343,32 @@ describe("a template repeated over another prop's records", () => {
   it("compares relative paths in that template too", () => {
     const result = run([
       { id: "root", component: "Column", children: { componentId: "group", path: "/groups" } },
-      { id: "group", component: "Table", rows: { "@path": "people" }, rowActions: { componentId: "hello", path: "folks" } },
+      {
+        id: "group",
+        component: "Table",
+        rows: { "@path": "people" },
+        rowActions: { componentId: "hello", path: "folks" },
+      },
       hello,
     ]);
     expect(result.problems).toContainEqual({
       code: "templatePathMismatch",
       component: "group",
       path: "folks",
-      message: 'group repeats rowActions over "folks", but its rows are at "/groups/*/people"; write "path": "/groups/*/people".',
+      message:
+        'group repeats rowActions over "folks", but its rows are at "/groups/*/people"; write "path": "/groups/*/people".',
     });
   });
 
   it("isn't checked when the records' container defaults to one, which holds no array", () => {
     expect(
       run([
-        { id: "root", component: "BareTable", rows: { "@path": "/r" }, rowActions: { componentId: "hello", path: "/s" } },
+        {
+          id: "root",
+          component: "BareTable",
+          rows: { "@path": "/r" },
+          rowActions: { componentId: "hello", path: "/s" },
+        },
         hello,
       ]).problems,
     ).toEqual([]);
@@ -350,14 +381,39 @@ describe("a template repeated over another prop's records", () => {
         root("t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"),
         { id: "t1", component: "Table", rows: [], rowActions: { componentId: "hello", path: "/x" } },
         { id: "t2", component: "Table", rows: { "@path": "/a" }, rowActions: ["hello"] },
-        { id: "t3", component: "SingleTable", rows: { "@path": "/b" }, rowActions: { componentId: "hello", path: "/c" } },
+        {
+          id: "t3",
+          component: "SingleTable",
+          rows: { "@path": "/b" },
+          rowActions: { componentId: "hello", path: "/c" },
+        },
         { id: "t4", component: "OneTable", rows: { "@path": "/d" }, rowActions: { componentId: "hello", path: "/e" } },
-        { id: "t5", component: "LooseTable", rows: { "@path": "/f" }, rowActions: { componentId: "hello", path: "/g" } },
+        {
+          id: "t5",
+          component: "LooseTable",
+          rows: { "@path": "/f" },
+          rowActions: { componentId: "hello", path: "/g" },
+        },
         { id: "t6", component: "Table", rows: { "@path": "/h" } },
         { id: "t7", component: "Table", rows: { "@path": "/i" }, rowActions: { componentId: "hello", path: 5 } },
-        { id: "t8", component: "StringsTable", rows: { "@path": "/j" }, rowActions: { componentId: "hello", path: "/k" } },
-        { id: "t9", component: "UntypedArrayTable", rows: { "@path": "/l" }, rowActions: { componentId: "hello", path: "/m" } },
-        { id: "t10", component: "UntypedObjectTable", rows: { "@path": "/n" }, rowActions: { componentId: "hello", path: "/o" } },
+        {
+          id: "t8",
+          component: "StringsTable",
+          rows: { "@path": "/j" },
+          rowActions: { componentId: "hello", path: "/k" },
+        },
+        {
+          id: "t9",
+          component: "UntypedArrayTable",
+          rows: { "@path": "/l" },
+          rowActions: { componentId: "hello", path: "/m" },
+        },
+        {
+          id: "t10",
+          component: "UntypedObjectTable",
+          rows: { "@path": "/n" },
+          rowActions: { componentId: "hello", path: "/o" },
+        },
         hello,
       ]),
     ).toEqual([]);
