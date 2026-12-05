@@ -245,3 +245,41 @@ describe("annotations", () => {
     });
   });
 });
+
+describe("boolean schemas", () => {
+  const box: CatalogDocument = {
+    catalogId: "boxes",
+    components: {
+      Box: {
+        type: "object",
+        properties: {
+          text: { $ref: "common_types.json#/$defs/DynamicString" },
+          extra: true,
+          never: false,
+          list: { type: "array", items: true },
+        },
+      },
+    },
+  };
+
+  it("take true as anything, and a false prop as undeclared", () => {
+    const result = surfaceSchema(
+      box,
+      [
+        {
+          id: "root",
+          component: "Box",
+          text: { "@path": "/t" },
+          extra: { "@path": "/e" },
+          list: [{ "@path": "/i" }],
+          never: 1,
+        },
+      ],
+      { problems: "collect" },
+    );
+    expect(result.populate.properties).toEqual({ t: { type: "string" }, e: {}, i: {} });
+    expect(result.problems).toEqual([
+      { code: "undeclaredProp", component: "root", message: `root has a "never", which a Box doesn't declare.` },
+    ]);
+  });
+});

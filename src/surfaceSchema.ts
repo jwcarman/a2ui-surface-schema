@@ -534,6 +534,8 @@ class Walk {
       if (local !== undefined) return gather(local);
       if (isObject(part.properties)) {
         for (const [name, prop] of Object.entries(part.properties)) {
+          // A prop whose schema is `false` can't be given, so it isn't declared.
+          if (prop === false) continue;
           props[name] = name === "@checks" ? { kind: "checks" } : this.shape(prop as JsonSchema);
         }
       }
@@ -554,6 +556,8 @@ class Walk {
   }
 
   shape(schema: JsonSchema): Shape {
+    // A boolean schema: `true` allows anything, as `{}` does (`false` props are left out of the props).
+    if (!isObject(schema)) return { kind: "dynamic", schema: {} };
     const name = refName(schema);
     const dynamic = ownEntry(DYNAMIC, String(name));
     if (dynamic !== undefined) return { kind: "dynamic", schema: dynamic };
@@ -752,8 +756,8 @@ class Walk {
         component: scope.component.id,
         message: `${scope.component.id} binds a value the catalog says must be written literally.`,
       });
-    } else if (Array.isArray(value) && isObject(schema.items)) {
-      const items = this.shape(schema.items);
+    } else if (Array.isArray(value) && schema.items !== undefined) {
+      const items = this.shape(schema.items as JsonSchema);
       for (const item of value) this.walkValue(scope, item, items, writes);
     } else if (isObject(value)) {
       const declared = this.literalProps(schema);

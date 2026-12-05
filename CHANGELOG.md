@@ -43,6 +43,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - A path inside a literal object whose schema is a `oneOf` or `anyOf` (an Icon's `{ "svgPath": { "@path": "/shape" } }`)
   is read, and so is one inside a literal given to an annotated prop or function arg. Both were skipped.
+- A boolean schema no longer crashes the walk: `true` allows anything, as `{}` does, and a prop whose schema is `false`
+  is undeclared. A literal array whose `items` is `true` has the paths inside it read.
 
 ## [0.3.0] - 2026-12-04
 
