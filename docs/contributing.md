@@ -23,6 +23,10 @@ The tests check outputs and problem messages exactly. They read A2UI's v1.0 basi
 mutation at a time and checks that some test fails each time. It takes a few minutes, so it isn't part of CI; run it
 before a change that touches the walker.
 
+It runs incrementally: results are kept in `reports/stryker-incremental.json`, and the next run tests again only the
+mutants whose source or covering tests changed. It can't see other changes (the catalog JSON the tests read, the
+extension's schema, a dependency update), so `npm run mutate:full` tests every mutant; run it before a release.
+
 The run fails below a score of 100%. A few mutants can't change any output (an index list for a pointer with no `*`,
 say). Those are marked in the source with a `Stryker disable` comment that says why. Anything else that survives
 needs a test.

@@ -5,6 +5,7 @@
     "configFile": "vitest.config.ts"
   },
   "coverageAnalysis": "perTest",
+  "incremental": true,
   "mutate": ["src/**/*.ts", "!src/index.ts"],
   "reporters": ["clear-text", "progress", "html"],
   "thresholds": {
