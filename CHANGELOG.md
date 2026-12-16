@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## [Unreleased]
+
+### Breaking changes
+
+- **The valueSchema extension's schema has a new `$id`**: `https://jwcarman.org/a2ui-surface-schema/schema/value-schema.schema.json`,
+  in place of `https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`, now that the docs site
+  is served from jwcarman.org. The old `$id` is deprecated. A schema has one `$id`, so the old one isn't kept as an
+  alias: code that registers `@jwcarman/a2ui-surface-schema/schema/value-schema.schema.json` and refers to it, or to
+  its `$defs`, by the old `$id` must use the new one. The old URL redirects to the new one.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
