@@ -145,7 +145,9 @@ anything, the fields of a table's rows, and which paths an input edits.
 
 Its key is `com_jwcarman_valueSchema`: A2UI v1.0 requires a third-party extension's key to be prefixed by its owner.
 The extension's own schema is [`schema/value-schema.schema.json`](schema/value-schema.schema.json), also served at
-`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`.
+`https://jwcarman.org/a2ui-surface-schema/schema/value-schema.schema.json`, which is its `$id`. The old `$id`,
+`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`, is deprecated: that URL still
+redirects to the file, but code that refers to the schema by the old `$id` string must use the new one.
 
 **Value types**, once per catalog. Each is a JSON Schema fragment. The defaults are `text`, `id`, `email`, `url`,
 `date`, `time`, `dateTime`, `number`, `integer`, `boolean`, `textList` and `any`; a catalog adds its own and may

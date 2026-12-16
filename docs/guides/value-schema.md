@@ -6,8 +6,16 @@ owns it (`a2ui_` is reserved for A2UI's own), so the key is the reversed domain 
 `valueSchema`. These pages call it the valueSchema extension for short.
 
 The extension's own JSON Schema is published at
-[`https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`](../schema/value-schema.schema.json).
-Its `$defs` describe each part: `CatalogExtension`, `ComponentExtension`, `FunctionExtension` and `Sidecar`.
+[`https://jwcarman.org/a2ui-surface-schema/schema/value-schema.schema.json`](../schema/value-schema.schema.json),
+which is also its `$id`. Its `$defs` describe each part: `CatalogExtension`, `ComponentExtension`, `FunctionExtension`
+and `Sidecar`.
+
+!!! warning "The old `$id` is deprecated"
+
+    Up to 0.4.0 the schema's `$id` was
+    `https://jwcarman.github.io/a2ui-surface-schema/schema/value-schema.schema.json`. That URL still redirects to the
+    file, but a schema has one `$id`: code that registers the bundled file (Ajv's `addSchema`, for example) and then
+    refers to it by the old `$id` must use the new one.
 
 ## Value types
 
