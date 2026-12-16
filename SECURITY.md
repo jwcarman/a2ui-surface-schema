@@ -19,8 +19,8 @@ going out and the actions coming back. So its security issues include more than 
 - A surface, catalog or sidecar that hangs or crashes the host (ReDoS, deep nesting, exponential templates)
 - A key in a surface or catalog that pollutes a prototype or reaches an inherited property
 
-The [problems guide](https://jwcarman.github.io/a2ui-surface-schema/guides/problems/) says what the library reports
-instead of throwing, and the [end-to-end guide](https://jwcarman.github.io/a2ui-surface-schema/guides/end-to-end/)
+The [problems guide](https://jwcarman.org/a2ui-surface-schema/guides/problems/) says what the library reports
+instead of throwing, and the [end-to-end guide](https://jwcarman.org/a2ui-surface-schema/guides/end-to-end/)
 what it leaves to the host.
 
 ## Reporting a Vulnerability

@@ -36,4 +36,4 @@ as it is, which needs Node 22.18 or later.
 
 `test/example.test.ts` runs the same cases, so the example can't go stale without the build failing.
 
-The guide walks through `server.ts`: [End to End](https://jwcarman.github.io/a2ui-surface-schema/guides/end-to-end/).
+The guide walks through `server.ts`: [End to End](https://jwcarman.org/a2ui-surface-schema/guides/end-to-end/).

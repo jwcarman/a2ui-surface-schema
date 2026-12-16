@@ -35,7 +35,7 @@ For larger changes, please open an issue first to discuss the approach.
 
 ## Testing
 
-The [contributing guide](https://jwcarman.github.io/a2ui-surface-schema/contributing/) on the docs site covers the
+The [contributing guide](https://jwcarman.org/a2ui-surface-schema/contributing/) on the docs site covers the
 tests, coverage, mutation testing and the docs in detail.
 
 New features need tests for their core logic. A change to what the library accepts, refuses or reports needs tests
