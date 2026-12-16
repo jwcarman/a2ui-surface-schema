@@ -1,13 +1,13 @@
 <p align="center">
-  <a href="https://jwcarman.github.io/a2ui-surface-schema/">
-    <img src="https://jwcarman.github.io/a2ui-surface-schema/assets/favicon.svg" alt="a2ui-surface-schema logo" width="160">
+  <a href="https://jwcarman.org/a2ui-surface-schema/">
+    <img src="https://jwcarman.org/a2ui-surface-schema/assets/favicon.svg" alt="a2ui-surface-schema logo" width="160">
   </a>
 </p>
 
 # a2ui-surface-schema
 
 [![npm](https://img.shields.io/npm/v/@jwcarman/a2ui-surface-schema)](https://www.npmjs.com/package/@jwcarman/a2ui-surface-schema)
-[![Docs](https://img.shields.io/badge/docs-jwcarman.github.io-3a4bc7)](https://jwcarman.github.io/a2ui-surface-schema/)
+[![Docs](https://img.shields.io/badge/docs-jwcarman.org-3a4bc7)](https://jwcarman.org/a2ui-surface-schema/)
 [![CI](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/codeql.yml/badge.svg)](https://github.com/jwcarman/a2ui-surface-schema/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jwcarman/a2ui-surface-schema/badge)](https://scorecard.dev/viewer/?uri=github.com/jwcarman/a2ui-surface-schema)
@@ -20,7 +20,7 @@
 
 Derive a JSON Schema for an [A2UI](https://a2ui.org) surface's data model from its catalog.
 
-**Documentation: [jwcarman.github.io/a2ui-surface-schema](https://jwcarman.github.io/a2ui-surface-schema/)**
+**Documentation: [jwcarman.org/a2ui-surface-schema](https://jwcarman.org/a2ui-surface-schema/)**
 
 An A2UI surface is composed at runtime: the agent picks components from a catalog and binds their props to paths in
 a data model (`{"@path": "/contact/name"}`). This library walks the surface and answers one question: what shape must

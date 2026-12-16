@@ -1,6 +1,6 @@
 site_name: a2ui-surface-schema
 site_description: Derive JSON Schema for an A2UI surface's data model from its catalog.
-site_url: https://jwcarman.github.io/a2ui-surface-schema/
+site_url: https://jwcarman.org/a2ui-surface-schema/
 repo_url: https://github.com/jwcarman/a2ui-surface-schema
 repo_name: jwcarman/a2ui-surface-schema
 edit_uri: edit/main/docs/
