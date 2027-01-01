@@ -1,0 +1,24 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "url": "https://context7.com/jwcarman/a2ui-surface-schema",
+  "public_key": "pk_teuqTJ1f9Z3tSlPtgF1K9",
+  "projectTitle": "a2ui-surface-schema (JSON Schemas for an A2UI surface's data)",
+  "description": "a2ui-surface-schema (@jwcarman/a2ui-surface-schema on npm) derives JSON Schemas from an A2UI v1.0 surface and its catalog: populate for the data model the agent sends, submit for what the user edits, and one for the context of each event. Use them to validate on the server what flows through a surface an agent wrote.",
+  "folders": ["docs"],
+  "excludeFolders": ["docs/stylesheets", "docs/assets"],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "changelog.md",
+    "LICENSE.md",
+    "CODE_OF_CONDUCT.md",
+    "contributing.md",
+    "CONTRIBUTING.md"
+  ],
+  "rules": [
+    "Install @jwcarman/a2ui-surface-schema (ESM only, Node 22 or later). Call surfaceSchema(catalog, components) with the catalog document and the components of an updateComponents message. It returns populate, submit, events and unresolved.",
+    "Validate the agent's data model with populate, and a user's action with events[name]. Look the name up with Object.hasOwn first: it comes from the client.",
+    "The library makes schemas and does not validate. They are JSON Schema 2020-12: with Ajv, import ajv/dist/2020 and add ajv-formats.",
+    "For A2UI's basic catalog, pass { sidecar: BASIC_CATALOG_SIDECAR }. For your own catalog, annotate components under metadata.extensions.com_jwcarman_valueSchema to type what inference leaves in unresolved.",
+    "surfaceSchema throws a SurfaceSchemaError that lists every problem of the surface, each with a code. To decide for yourself, pass { problems: \"collect\" } and read problems from the result."
+  ]
+}
